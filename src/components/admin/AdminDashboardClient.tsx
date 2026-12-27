@@ -30,16 +30,10 @@ import {
   X,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
-import type {
-  DraftRadarState,
-  MapFlyTarget,
-} from "@/components/maps/AdminRiskMap";
+import type { DraftRadarState, MapFlyTarget } from "@/components/maps/AdminRiskMap";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
 import TmaLivePanel from "@/components/tma/TmaLivePanel";
-import {
-  JAKARTA_CENTER,
-  JAKARTA_DEFAULT_ZOOM,
-} from "@/data/jakartaRiskZones";
+import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
 import { createClient } from "@/lib/supabase/client";
 import type {
   LokasiPetugas,
@@ -50,17 +44,14 @@ import type {
   ZonaRisiko,
 } from "@/types/database";
 
-const AdminRiskMap = dynamic(
-  () => import("@/components/maps/AdminRiskMap"),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-sm text-zinc-400">
-        Memuat Peta Resiko PK3D DKI Jakarta...
-      </div>
-    ),
-  }
-);
+const AdminRiskMap = dynamic(() => import("@/components/maps/AdminRiskMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-sm text-zinc-400">
+      Memuat Peta Resiko PK3D DKI Jakarta...
+    </div>
+  ),
+});
 
 interface AdminDashboardClientProps {
   adminProfile: Profile;
@@ -95,27 +86,19 @@ export default function AdminDashboardClient({
   const router = useRouter();
   const supabaseRef = useRef(createClient());
 
-  const [officers, setOfficers] =
-    useState<OfficerTrackingState[]>(initialOfficers);
-  const [radarZones, setRadarZones] =
-    useState<ZonaRisiko[]>(initialRadarZones);
+  const [officers, setOfficers] = useState<OfficerTrackingState[]>(initialOfficers);
+  const [radarZones, setRadarZones] = useState<ZonaRisiko[]>(initialRadarZones);
   const [tmaList, setTmaList] = useState<TmaBanjir[]>(initialTmaList);
 
-  const [activeTab, setActiveTab] = useState<"petugas" | "radar" | "tma">(
-    "petugas"
-  );
+  const [activeTab, setActiveTab] = useState<"petugas" | "radar" | "tma">("petugas");
   const [searchQuery, setSearchQuery] = useState("");
-  const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">(
-    "ALL"
-  );
+  const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
 
   const [basemap, setBasemap] = useState<BasemapId>("dark");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
 
-  const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(
-    null
-  );
+  const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const [routeOfficerId, setRouteOfficerId] = useState<string | null>(null);
   const [routePoints, setRoutePoints] = useState<LokasiPetugas[]>([]);
   const [flyTarget, setFlyTarget] = useState<MapFlyTarget | null>(null);
@@ -144,9 +127,7 @@ export default function AdminDashboardClient({
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [requestingLocId, setRequestingLocId] = useState<string | null>(null);
-  const [realtimeStatus, setRealtimeStatus] = useState<
-    "connecting" | "connected" | "error"
-  >("connecting");
+  const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
 
   const refreshAll = useCallback(async () => {
     const supabase = supabaseRef.current;
@@ -179,98 +160,62 @@ export default function AdminDashboardClient({
     );
   }, []);
 
-  // Supabase Realtime untuk pergerakan GPS & status login/logout secara langsung
   useEffect(() => {
     const supabase = supabaseRef.current;
 
     const channel = supabase
-      .channel("admin-command-center-live")
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "lokasi_petugas",
-        },
-        (payload) => {
-          const loc = payload.new as LokasiPetugas;
-          setOfficers((prev) =>
-            prev.map((o) =>
-              o.profile.id === loc.petugas_id
-                ? { ...o, latestLocation: loc }
-                : o
-            )
-          );
-          setRoutePoints((prev) => {
-            if (routeOfficerId !== loc.petugas_id) return prev;
-            return [...prev, loc];
-          });
+      .channel("admin-peta-resiko-live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "lokasi_petugas" }, (payload) => {
+        const loc = payload.new as LokasiPetugas;
+        setOfficers((prev) =>
+          prev.map((o) => (o.profile.id === loc.petugas_id ? { ...o, latestLocation: loc } : o))
+        );
+        setRoutePoints((prev) => {
+          if (routeOfficerId !== loc.petugas_id) return prev;
+          return [...prev, loc];
+        });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "profiles" }, (payload) => {
+        if (payload.eventType === "DELETE") {
+          const oldRow = payload.old as { id: string };
+          setOfficers((prev) => prev.filter((o) => o.profile.id !== oldRow.id));
+          return;
         }
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "profiles",
-        },
-        (payload) => {
-          if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as { id: string };
-            setOfficers((prev) =>
-              prev.filter((o) => o.profile.id !== oldRow.id)
-            );
-            return;
-          }
-          const prof = payload.new as Profile;
-          if (prof.role !== "petugas") return;
-          setOfficers((prev) => {
-            const idx = prev.findIndex((o) => o.profile.id === prof.id);
-            if (idx === -1) {
-              return [{ profile: prof, latestLocation: null }, ...prev];
-            }
-            const next = [...prev];
-            next[idx] = { ...next[idx], profile: prof };
-            return next;
-          });
+        const prof = payload.new as Profile;
+        if (prof.role !== "petugas") return;
+        setOfficers((prev) => {
+          const idx = prev.findIndex((o) => o.profile.id === prof.id);
+          if (idx === -1) return [{ profile: prof, latestLocation: null }, ...prev];
+          const next = [...prev];
+          next[idx] = { ...next[idx], profile: prof };
+          return next;
+        });
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "zona_risiko" }, (payload) => {
+        if (payload.eventType === "INSERT") {
+          setRadarZones((prev) => [payload.new as ZonaRisiko, ...prev]);
+        } else if (payload.eventType === "UPDATE") {
+          const z = payload.new as ZonaRisiko;
+          setRadarZones((prev) => prev.map((x) => (x.id === z.id ? z : x)));
+        } else if (payload.eventType === "DELETE") {
+          const oldRow = payload.old as { id: string };
+          setRadarZones((prev) => prev.filter((x) => x.id !== oldRow.id));
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "zona_risiko" },
-        (payload) => {
-          if (payload.eventType === "INSERT") {
-            setRadarZones((prev) => [payload.new as ZonaRisiko, ...prev]);
-          } else if (payload.eventType === "UPDATE") {
-            const z = payload.new as ZonaRisiko;
-            setRadarZones((prev) => prev.map((x) => (x.id === z.id ? z : x)));
-          } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as { id: string };
-            setRadarZones((prev) => prev.filter((x) => x.id !== oldRow.id));
-          }
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "tma_banjir" }, (payload) => {
+        if (payload.eventType === "INSERT") {
+          setTmaList((prev) => [...prev, payload.new as TmaBanjir]);
+        } else if (payload.eventType === "UPDATE") {
+          const t = payload.new as TmaBanjir;
+          setTmaList((prev) => prev.map((x) => (x.id === t.id ? t : x)));
+        } else if (payload.eventType === "DELETE") {
+          const oldRow = payload.old as { id: string };
+          setTmaList((prev) => prev.filter((x) => x.id !== oldRow.id));
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "tma_banjir" },
-        (payload) => {
-          if (payload.eventType === "INSERT") {
-            setTmaList((prev) => [...prev, payload.new as TmaBanjir]);
-          } else if (payload.eventType === "UPDATE") {
-            const t = payload.new as TmaBanjir;
-            setTmaList((prev) => prev.map((x) => (x.id === t.id ? t : x)));
-          } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as { id: string };
-            setTmaList((prev) => prev.filter((x) => x.id !== oldRow.id));
-          }
-        }
-      )
+      })
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          setRealtimeStatus("connected");
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          setRealtimeStatus("error");
-        }
+        if (status === "SUBSCRIBED") setRealtimeStatus("connected");
+        else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") setRealtimeStatus("error");
       });
 
     const fallbackInterval = setInterval(() => {
@@ -283,11 +228,11 @@ export default function AdminDashboardClient({
     };
   }, [refreshAll, routeOfficerId]);
 
-  const filteredOfficers = useMemo(() => {
+  const onlineOfficers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return officers.filter(({ profile }) => {
-      const matchUnit =
-        unitFilter === "ALL" || profile.unit_tim === unitFilter;
+      if (!profile.is_online) return false;
+      const matchUnit = unitFilter === "ALL" || profile.unit_tim === unitFilter;
       const matchSearch =
         !q ||
         profile.nama_lengkap.toLowerCase().includes(q) ||
@@ -295,16 +240,6 @@ export default function AdminDashboardClient({
       return matchUnit && matchSearch;
     });
   }, [officers, searchQuery, unitFilter]);
-
-  const onlineOfficers = useMemo(
-    () => filteredOfficers.filter((o) => o.profile.is_online),
-    [filteredOfficers]
-  );
-
-  const offlineOfficers = useMemo(
-    () => filteredOfficers.filter((o) => !o.profile.is_online),
-    [filteredOfficers]
-  );
 
   const totalOnlineCount = useMemo(
     () => officers.filter((o) => o.profile.is_online).length,
@@ -342,19 +277,14 @@ export default function AdminDashboardClient({
   const handleRequestLocation = async (officerId: string) => {
     setRequestingLocId(officerId);
     try {
-      await supabaseRef.current.rpc("admin_request_location", {
-        p_petugas_id: officerId,
-      });
+      await supabaseRef.current.rpc("admin_request_location", { p_petugas_id: officerId });
     } finally {
       setTimeout(() => setRequestingLocId(null), 1200);
     }
   };
 
   const handleForceOffline = async (officerId: string) => {
-    await supabaseRef.current
-      .from("profiles")
-      .update({ is_online: false })
-      .eq("id", officerId);
+    await supabaseRef.current.from("profiles").update({ is_online: false }).eq("id", officerId);
   };
 
   const handleSaveRadar = async (e: FormEvent) => {
@@ -377,13 +307,7 @@ export default function AdminDashboardClient({
 
     if (!error) {
       setIsPickingRadar(false);
-      setRadarForm((prev) => ({
-        ...prev,
-        namaZona: "",
-        deskripsi: "",
-        latitude: null,
-        longitude: null,
-      }));
+      setRadarForm((prev) => ({ ...prev, namaZona: "", deskripsi: "", latitude: null, longitude: null }));
     }
   };
 
@@ -430,39 +354,32 @@ export default function AdminDashboardClient({
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#090b0f] text-zinc-100">
+    <div className="flex h-dvh flex-col bg-[#090b0f] text-zinc-100">
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-950/90 px-3 py-2.5 sm:px-5">
-        <div className="flex items-center gap-3">
+      <header className="flex items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-950/95 px-3 py-2.5 backdrop-blur-md sm:px-5">
+        <div className="flex items-center gap-3 min-w-0">
           <BrandLogo size="sm" />
-          <div className="hidden h-6 w-px bg-zinc-800 sm:block" />
-          <div className="hidden sm:flex items-center gap-2">
-            <span className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs font-semibold text-zinc-200">
-              Command Center
-            </span>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-                realtimeStatus === "connected"
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-300"
-              }`}
-            >
-              <Radio className="h-3 w-3 animate-pulse" />
-              {totalOnlineCount} Online
-            </span>
-          </div>
+          <span
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+              realtimeStatus === "connected"
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border-amber-500/40 bg-amber-500/15 text-amber-300"
+            }`}
+          >
+            <Radio className="h-3 w-3 animate-pulse" />
+            {totalOnlineCount} Online
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setShowCreateOfficer(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/25"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/25 sm:px-3"
           >
             <UserPlus className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Tambah Petugas</span>
           </button>
-
           <button
             type="button"
             onClick={() =>
@@ -473,362 +390,44 @@ export default function AdminDashboardClient({
                 seq: Date.now(),
               })
             }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:bg-zinc-800"
+            title="Fokus ke DKI Jakarta"
           >
-            <Crosshair className="h-3.5 w-3.5 text-sky-400" />
+            <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
             <span className="hidden sm:inline">Jakarta</span>
           </button>
-
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 sm:px-3"
           >
             <LogOut className="h-3.5 w-3.5" />
-            Logout
+            <span className="hidden xs:inline">Logout</span>
           </button>
         </div>
       </header>
 
-      {/* Main Layout */}
+      {/* Main Content: Peta di atas pada mobile (order-1), di kanan pada desktop (lg:order-2) */}
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Sidebar */}
-        <aside className="flex w-full shrink-0 flex-col border-b border-zinc-800/90 bg-zinc-950/75 lg:w-96 lg:border-b-0 lg:border-r">
-          <div className="grid grid-cols-3 gap-1 border-b border-zinc-800/90 p-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab("petugas")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-                activeTab === "petugas"
-                  ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              Petugas ({onlineOfficers.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("radar")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-                activeTab === "radar"
-                  ? "border border-amber-500/40 bg-amber-500/20 text-amber-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Radar className="h-3.5 w-3.5" />
-              Radar ({radarZones.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("tma")}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
-                activeTab === "tma"
-                  ? "border border-sky-500/40 bg-sky-500/20 text-sky-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Waves className="h-3.5 w-3.5" />
-              TMA ({tmaList.length})
-            </button>
-          </div>
-
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            {activeTab === "petugas" && (
-              <>
-                <div className="space-y-2">
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Cari nama petugas / unit..."
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900/80 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {(["ALL", "Ambulans", "TRC"] as const).map((unit) => (
-                      <button
-                        key={unit}
-                        type="button"
-                        onClick={() => setUnitFilter(unit)}
-                        className={`rounded-lg py-1 text-[11px] font-semibold transition ${
-                          unitFilter === unit
-                            ? "bg-zinc-200 text-zinc-950"
-                            : "border border-zinc-800 bg-zinc-900/60 text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {unit === "ALL" ? "Semua" : unit}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Online Officers (ditampilkan di peta) */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                    <span>Aktif di Peta ({onlineOfficers.length})</span>
-                  </div>
-
-                  {onlineOfficers.length === 0 ? (
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-xs text-zinc-400">
-                      Tidak ada petugas yang sedang online.
-                    </div>
-                  ) : (
-                    onlineOfficers.map((officer) => {
-                      const { profile, latestLocation } = officer;
-                      const isSelected = selectedOfficerId === profile.id;
-                      const isRouteActive = routeOfficerId === profile.id;
-                      return (
-                        <div
-                          key={profile.id}
-                          className={`rounded-xl border p-3 transition ${
-                            isSelected
-                              ? "border-amber-500/60 bg-amber-500/10"
-                              : "border-zinc-800 bg-zinc-900/70"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
-                                <span className="truncate text-xs font-bold text-zinc-100">
-                                  {profile.nama_lengkap}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-zinc-400">
-                                {profile.unit_tim} •{" "}
-                                {formatWibShort(
-                                  latestLocation?.updated_at ?? profile.last_seen
-                                )}
-                              </div>
-                            </div>
-                            {latestLocation && (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
-                                <Gauge className="h-3 w-3" />
-                                {latestLocation.kecepatan_kmh.toFixed(0)} km/j
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleFocusOfficer(officer)}
-                              disabled={!latestLocation}
-                              className="inline-flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20 disabled:opacity-40"
-                            >
-                              <LocateFixed className="h-3 w-3" />
-                              Fokus
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleRoute(profile.id)}
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
-                                isRouteActive
-                                  ? "border-sky-400 bg-sky-500/25 text-sky-200"
-                                  : "border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-800"
-                              }`}
-                            >
-                              <Route className="h-3 w-3" />
-                              Rute
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleRequestLocation(profile.id)
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                            >
-                              <MapPin className="h-3 w-3" />
-                              {requestingLocId === profile.id
-                                ? "Diminta..."
-                                : "Ping GPS"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleForceOffline(profile.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] font-semibold text-zinc-400 hover:border-red-500/40 hover:text-red-300"
-                              title="Hapus titik dari peta (Set Offline)"
-                            >
-                              Offline
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Offline Officers (tidak ditampilkan di peta) */}
-                {offlineOfficers.length > 0 && (
-                  <div className="space-y-1.5 pt-2 border-t border-zinc-800/80">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                      Offline / Logout ({offlineOfficers.length})
-                    </div>
-                    {offlineOfficers.map(({ profile }) => (
-                      <div
-                        key={profile.id}
-                        className="flex items-center justify-between rounded-lg border border-zinc-800/60 bg-zinc-900/30 px-2.5 py-1.5 text-xs text-zinc-500"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-medium text-zinc-300">
-                            {profile.nama_lengkap}
-                          </div>
-                          <div className="text-[10px]">
-                            {profile.unit_tim} • {formatWibShort(profile.last_seen)}
-                          </div>
-                        </div>
-                        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                          Offline
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-
-            {activeTab === "radar" && (
-              <div className="space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setIsPickingRadar((v) => !v)}
-                  className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
-                    isPickingRadar
-                      ? "border border-amber-500/50 bg-amber-500/20 text-amber-200"
-                      : "bg-amber-500 text-zinc-950 hover:bg-amber-400"
-                  }`}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  {isPickingRadar
-                    ? "Klik Peta untuk Pilih Titik Radar..."
-                    : "Tambah Zona Radar"}
-                </button>
-
-                {isPickingRadar && (
-                  <form
-                    onSubmit={handleSaveRadar}
-                    className="space-y-2.5 rounded-xl border border-amber-500/40 bg-zinc-900/80 p-3 text-xs"
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={radarForm.namaZona}
-                      onChange={(e) =>
-                        setRadarForm((p) => ({ ...p, namaZona: e.target.value }))
-                      }
-                      placeholder="Nama Zona Radar"
-                      className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-zinc-100"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        value={radarForm.tingkatRisiko}
-                        onChange={(e) =>
-                          setRadarForm((p) => ({
-                            ...p,
-                            tingkatRisiko: e.target.value as RiskLevel,
-                          }))
-                        }
-                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-zinc-100"
-                      >
-                        <option value="Tinggi">Tinggi</option>
-                        <option value="Sedang">Sedang</option>
-                        <option value="Rendah">Rendah</option>
-                      </select>
-                      <input
-                        type="number"
-                        min={100}
-                        max={20000}
-                        step={100}
-                        value={radarForm.radiusMeter}
-                        onChange={(e) =>
-                          setRadarForm((p) => ({
-                            ...p,
-                            radiusMeter: Number(e.target.value),
-                          }))
-                        }
-                        className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-zinc-100"
-                      />
-                    </div>
-                    <div className="text-[11px] text-zinc-400">
-                      Koordinat:{" "}
-                      {radarForm.latitude !== null && radarForm.longitude !== null
-                        ? `${radarForm.latitude.toFixed(5)}, ${radarForm.longitude.toFixed(5)}`
-                        : "Belum dipilih (klik di peta)"}
-                    </div>
-                    <button
-                      type="submit"
-                      disabled={radarForm.latitude === null}
-                      className="w-full rounded-lg bg-emerald-500 py-1.5 font-bold text-zinc-950 disabled:opacity-40"
-                    >
-                      Simpan Zona Radar
-                    </button>
-                  </form>
-                )}
-
-                <div className="space-y-2">
-                  {radarZones.map((zone) => (
-                    <div
-                      key={zone.id}
-                      className="flex items-start justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFlyTarget({
-                            lat: zone.latitude,
-                            lng: zone.longitude,
-                            zoom: 14,
-                            seq: Date.now(),
-                          })
-                        }
-                        className="min-w-0 text-left"
-                      >
-                        <div className="truncate font-semibold text-zinc-100">
-                          {zone.nama_zona}
-                        </div>
-                        <div className="text-[11px] text-zinc-400">
-                          {zone.tingkat_risiko} • {zone.radius_meter} m
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteRadar(zone.id)}
-                        className="rounded-lg p-1 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {activeTab === "tma" && <TmaLivePanel tmaList={tmaList} />}
-          </div>
-        </aside>
-
         {/* Map Area */}
-        <main className="relative flex-1 min-h-[420px]">
-          <div className="absolute right-3 top-3 z-[400] flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur">
+        <main className="relative order-1 h-[46vh] min-h-[280px] w-full shrink-0 border-b border-zinc-800/90 lg:order-2 lg:h-full lg:flex-1 lg:border-b-0">
+          <div className="absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-3.5rem)] flex-wrap items-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur-md">
             <button
               type="button"
               onClick={() => setShowRiskLayer((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showRiskLayer
                   ? "bg-red-500/20 text-red-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
               <Layers className="h-3 w-3" />
-              Zona Risiko
+              <span className="hidden sm:inline">Zona </span>Risiko
             </button>
             <button
               type="button"
               onClick={() => setShowRadarLayer((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
                 showRadarLayer
                   ? "bg-amber-500/20 text-amber-300"
                   : "text-zinc-400 hover:text-zinc-200"
@@ -839,15 +438,15 @@ export default function AdminDashboardClient({
             </button>
             <div className="h-4 w-px bg-zinc-800" />
             <div className="flex items-center gap-1">
-              <Globe className="h-3 w-3 text-zinc-400" />
+              <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
               {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setBasemap(id)}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                     basemap === id
-                      ? "bg-zinc-200 text-zinc-950"
+                      ? "bg-sky-500 text-zinc-950 font-semibold"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
@@ -875,6 +474,287 @@ export default function AdminDashboardClient({
             }
           />
         </main>
+
+        {/* Sidebar Panel: di bawah peta pada mobile (order-2), di kiri pada desktop (lg:order-1) */}
+        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/85 lg:order-1 lg:w-96 lg:flex-none lg:border-r lg:border-zinc-800/90">
+          <div className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("petugas")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                activeTab === "petugas"
+                  ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Petugas ({onlineOfficers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("radar")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                activeTab === "radar"
+                  ? "border border-amber-500/40 bg-amber-500/15 text-amber-300 shadow-sm"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <Radar className="h-3.5 w-3.5" />
+              Radar ({radarZones.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("tma")}
+              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                activeTab === "tma"
+                  ? "border border-sky-500/40 bg-sky-500/15 text-sky-300 shadow-sm"
+                  : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+              }`}
+            >
+              <Waves className="h-3.5 w-3.5" />
+              TMA ({tmaList.length})
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+            {activeTab === "petugas" && (
+              <>
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari nama petugas / unit..."
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(["ALL", "Ambulans", "TRC"] as const).map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        onClick={() => setUnitFilter(unit)}
+                        className={`rounded-xl py-1.5 text-[11px] font-semibold transition ${
+                          unitFilter === unit
+                            ? "bg-sky-500 text-zinc-950 shadow-sm"
+                            : "border border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
+                        }`}
+                      >
+                        {unit === "ALL" ? "Semua" : unit}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                    <span>Unit Aktif di Peta ({onlineOfficers.length})</span>
+                  </div>
+                  {onlineOfficers.length === 0 ? (
+                    <div className="rounded-xl border border-zinc-800/80 bg-zinc-900/40 p-4 text-center text-xs text-zinc-400">
+                      Tidak ada unit petugas yang sedang online.
+                    </div>
+                  ) : (
+                    onlineOfficers.map((officer) => {
+                      const { profile, latestLocation } = officer;
+                      const isSelected = selectedOfficerId === profile.id;
+                      const isRouteActive = routeOfficerId === profile.id;
+                      return (
+                        <div
+                          key={profile.id}
+                          className={`rounded-2xl border p-3 transition ${
+                            isSelected
+                              ? "border-amber-500/60 bg-amber-500/10 shadow-md"
+                              : "border-zinc-800/90 bg-zinc-900/65 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+                                <span className="truncate text-xs font-bold text-zinc-100">
+                                  {profile.nama_lengkap}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-zinc-400">
+                                {profile.unit_tim} •{" "}
+                                {formatWibShort(
+                                  latestLocation?.updated_at ?? profile.last_seen
+                                )}
+                              </div>
+                            </div>
+                            {latestLocation && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                                <Gauge className="h-3 w-3" />
+                                {latestLocation.kecepatan_kmh.toFixed(0)} km/j
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleFocusOfficer(officer)}
+                              disabled={!latestLocation}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/10 py-1.5 text-[11px] font-semibold text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-40"
+                            >
+                              <LocateFixed className="h-3 w-3" />
+                              Fokus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleRoute(profile.id)}
+                              className={`inline-flex items-center justify-center gap-1 rounded-xl border py-1.5 text-[11px] font-semibold transition ${
+                                isRouteActive
+                                  ? "border-sky-400 bg-sky-500/25 text-sky-200"
+                                  : "border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:bg-zinc-800"
+                              }`}
+                            >
+                              <Route className="h-3 w-3" />
+                              Rute
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleRequestLocation(profile.id)}
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 py-1.5 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                            >
+                              <MapPin className="h-3 w-3" />
+                              {requestingLocId === profile.id ? "Ping..." : "Ping"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleForceOffline(profile.id)}
+                              className="inline-flex items-center justify-center rounded-xl border border-zinc-700 bg-zinc-900 py-1.5 text-[11px] font-semibold text-zinc-400 transition hover:border-red-500/40 hover:text-red-300"
+                            >
+                              Offline
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
+
+            {activeTab === "radar" && (
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => setIsPickingRadar((v) => !v)}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-semibold transition ${
+                    isPickingRadar
+                      ? "border border-amber-500/50 bg-amber-500/20 text-amber-200"
+                      : "bg-amber-500 text-zinc-950 hover:bg-amber-400"
+                  }`}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {isPickingRadar
+                    ? "Klik Peta untuk Pilih Titik Radar..."
+                    : "Tambah Zona Radar"}
+                </button>
+                {isPickingRadar && (
+                  <form
+                    onSubmit={handleSaveRadar}
+                    className="space-y-2.5 rounded-2xl border border-amber-500/40 bg-zinc-900/80 p-3 text-xs"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={radarForm.namaZona}
+                      onChange={(e) =>
+                        setRadarForm((p) => ({ ...p, namaZona: e.target.value }))
+                      }
+                      placeholder="Nama Zona Radar"
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-zinc-100"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        value={radarForm.tingkatRisiko}
+                        onChange={(e) =>
+                          setRadarForm((p) => ({
+                            ...p,
+                            tingkatRisiko: e.target.value as RiskLevel,
+                          }))
+                        }
+                        className="rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                      >
+                        <option value="Tinggi">Tinggi</option>
+                        <option value="Sedang">Sedang</option>
+                        <option value="Rendah">Rendah</option>
+                      </select>
+                      <input
+                        type="number"
+                        min={100}
+                        max={20000}
+                        step={100}
+                        value={radarForm.radiusMeter}
+                        onChange={(e) =>
+                          setRadarForm((p) => ({
+                            ...p,
+                            radiusMeter: Number(e.target.value),
+                          }))
+                        }
+                        className="rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-zinc-100"
+                      />
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      Koordinat:{" "}
+                      {radarForm.latitude !== null && radarForm.longitude !== null
+                        ? `${radarForm.latitude.toFixed(5)}, ${radarForm.longitude.toFixed(5)}`
+                        : "Belum dipilih (klik di peta)"}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={radarForm.latitude === null}
+                      className="w-full rounded-xl bg-emerald-500 py-2 font-bold text-zinc-950 disabled:opacity-40"
+                    >
+                      Simpan Zona Radar
+                    </button>
+                  </form>
+                )}
+                <div className="space-y-2">
+                  {radarZones.map((zone) => (
+                    <div
+                      key={zone.id}
+                      className="flex items-start justify-between gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/65 p-3 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFlyTarget({
+                            lat: zone.latitude,
+                            lng: zone.longitude,
+                            zoom: 14,
+                            seq: Date.now(),
+                          })
+                        }
+                        className="min-w-0 text-left"
+                      >
+                        <div className="truncate font-semibold text-zinc-100">
+                          {zone.nama_zona}
+                        </div>
+                        <div className="text-[11px] text-zinc-400">
+                          {zone.tingkat_risiko} • {zone.radius_meter} m
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRadar(zone.id)}
+                        className="rounded-lg p-1.5 text-zinc-500 hover:bg-red-500/15 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === "tma" && <TmaLivePanel tmaList={tmaList} />}
+          </div>
+        </aside>
       </div>
 
       {/* Modal Tambah Petugas */}
@@ -882,9 +762,7 @@ export default function AdminDashboardClient({
         <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-white">
-                Tambah Akun Petugas
-              </h2>
+              <h2 className="text-sm font-bold text-white">Tambah Akun Petugas</h2>
               <button
                 type="button"
                 onClick={() => setShowCreateOfficer(false)}
@@ -893,13 +771,11 @@ export default function AdminDashboardClient({
                 <X className="h-4 w-4" />
               </button>
             </div>
-
             {createError && (
-              <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-300">
+              <div className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-300">
                 {createError}
               </div>
             )}
-
             <form onSubmit={handleCreateOfficer} className="space-y-3">
               <input
                 type="text"
@@ -909,7 +785,7 @@ export default function AdminDashboardClient({
                 onChange={(e) =>
                   setNewOfficer((p) => ({ ...p, nama: e.target.value }))
                 }
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-100"
               />
               <select
                 value={newOfficer.unit}
@@ -919,7 +795,7 @@ export default function AdminDashboardClient({
                     unit: e.target.value as "Ambulans" | "TRC",
                   }))
                 }
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-100"
               >
                 <option value="Ambulans">Ambulans</option>
                 <option value="TRC">TRC</option>
@@ -932,7 +808,7 @@ export default function AdminDashboardClient({
                 onChange={(e) =>
                   setNewOfficer((p) => ({ ...p, email: e.target.value }))
                 }
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-100"
               />
               <input
                 type="password"
@@ -943,12 +819,12 @@ export default function AdminDashboardClient({
                 onChange={(e) =>
                   setNewOfficer((p) => ({ ...p, password: e.target.value }))
                 }
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2.5 text-xs text-zinc-100"
               />
               <button
                 type="submit"
                 disabled={creating}
-                className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+                className="w-full rounded-xl bg-sky-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-sky-400 disabled:opacity-50"
               >
                 {creating ? "Menyimpan..." : "Buat Akun Petugas"}
               </button>
