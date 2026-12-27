@@ -1,7 +1,7 @@
 "use client";
 
 import "leaflet/dist/leaflet.css";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   GeoJSON,
   MapContainer,
@@ -27,6 +27,7 @@ import {
   createRadarBeaconIcon,
   getRadarZonePalette,
   getRiskZoneStyle,
+  isOfficerGpsLive,
 } from "./officerIcon";
 import SmoothAmbulanceMarker from "./SmoothAmbulanceMarker";
 import {
@@ -87,9 +88,7 @@ function MapFlyHelper({
 
   useEffect(() => {
     if (peerFocusTarget) {
-      map.flyTo([peerFocusTarget.lat, peerFocusTarget.lng], 15, {
-        duration: 0.7,
-      });
+      map.flyTo([peerFocusTarget.lat, peerFocusTarget.lng], 15, { duration: 0.7 });
     }
   }, [peerFocusTarget, map]);
 
@@ -114,17 +113,20 @@ export default function PetugasMiniMap({
   peerFocusTarget,
 }: PetugasMiniMapProps) {
   const tile = BASEMAPS[basemap];
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+
   const onlinePeers = peers.filter(
     (p) => p.profile.is_online && p.latestLocation !== null
   );
 
   return (
     <MapContainer
-      center={
-        latitude !== null && longitude !== null
-          ? [latitude, longitude]
-          : JAKARTA_CENTER
-      }
+      center={latitude !== null && longitude !== null ? [latitude, longitude] : JAKARTA_CENTER}
       zoom={latitude !== null && longitude !== null ? 15 : JAKARTA_DEFAULT_ZOOM}
       className="h-full w-full"
       zoomControl={true}
@@ -149,9 +151,7 @@ export default function PetugasMiniMap({
         <GeoJSON
           data={jakartaRiskZones}
           style={(feature) => {
-            const props = (
-              feature as Feature<GeoJsonPolygon, JakartaRiskProperties>
-            )?.properties;
+            const props = (feature as Feature<GeoJsonPolygon, JakartaRiskProperties>)?.properties;
             return getRiskZoneStyle(props?.tingkat_risiko ?? "Sedang");
           }}
         />
@@ -180,15 +180,8 @@ export default function PetugasMiniMap({
                 <Popup>
                   <div className="text-xs text-zinc-900">
                     <div className="font-bold">{zone.nama_zona}</div>
-                    <div>
-                      {zone.wilayah} • {zone.tingkat_risiko}
-                    </div>
-                    <div className="text-zinc-600">
-                      {formatZoneRadiusSummary(
-                        zone.radius_meter,
-                        zone.inner_radius_meter
-                      )}
-                    </div>
+                    <div>{zone.wilayah} • {zone.tingkat_risiko}</div>
+                    <div className="text-zinc-600">{formatZoneRadiusSummary(zone.radius_meter, zone.inner_radius_meter)}</div>
                   </div>
                 </Popup>
               </Polygon>
@@ -203,6 +196,7 @@ export default function PetugasMiniMap({
       {showPeersLayer &&
         onlinePeers.map(({ profile, latestLocation }) => {
           if (!latestLocation) return null;
+          const gpsLive = isOfficerGpsLive(latestLocation.updated_at, nowMs);
           return (
             <SmoothAmbulanceMarker
               key={profile.id}
@@ -211,13 +205,12 @@ export default function PetugasMiniMap({
               label={profile.nama_lengkap}
               unitTim={profile.unit_tim}
               speedKmh={latestLocation.kecepatan_kmh}
+              isGpsLive={gpsLive}
             >
               <div className="text-xs text-zinc-900">
                 <div className="font-bold">{profile.nama_lengkap}</div>
-                <div>Unit: {profile.unit_tim}</div>
-                <div>
-                  Kecepatan: {latestLocation.kecepatan_kmh.toFixed(1)} km/jam
-                </div>
+                <div>Unit: {profile.unit_tim} • {gpsLive ? "GPS Online" : "Standby / HP Terkunci"}</div>
+                <div>Kecepatan: {latestLocation.kecepatan_kmh.toFixed(1)} km/jam</div>
               </div>
             </SmoothAmbulanceMarker>
           );
@@ -231,6 +224,7 @@ export default function PetugasMiniMap({
           unitTim={unitTim}
           speedKmh={speedKmh}
           isSelf={true}
+          isGpsLive={true}
         >
           <div className="text-xs text-zinc-900">
             <div className="font-bold">{namaLengkap} (Posisi Anda)</div>

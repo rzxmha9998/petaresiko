@@ -32,6 +32,7 @@ import {
 import BrandLogo from "@/components/common/BrandLogo";
 import type { DraftRadarState, MapFlyTarget } from "@/components/maps/AdminRiskMap";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
+import { isOfficerGpsLive } from "@/components/maps/officerIcon";
 import TmaLivePanel from "@/components/tma/TmaLivePanel";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
 import { createClient } from "@/lib/supabase/client";
@@ -128,6 +129,12 @@ export default function AdminDashboardClient({
   const [creating, setCreating] = useState(false);
   const [requestingLocId, setRequestingLocId] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
 
   const refreshAll = useCallback(async () => {
     const supabase = supabaseRef.current;
@@ -138,11 +145,7 @@ export default function AdminDashboardClient({
         .eq("role", "petugas")
         .order("is_online", { ascending: false })
         .order("last_seen", { ascending: false }),
-      supabase
-        .from("lokasi_petugas")
-        .select("*")
-        .order("updated_at", { ascending: false })
-        .limit(500),
+      supabase.rpc("get_latest_officer_locations"),
     ]);
 
     if (!profs) return;
@@ -561,6 +564,7 @@ export default function AdminDashboardClient({
                       const { profile, latestLocation } = officer;
                       const isSelected = selectedOfficerId === profile.id;
                       const isRouteActive = routeOfficerId === profile.id;
+                      const gpsLive = isOfficerGpsLive(latestLocation?.updated_at, nowMs);
                       return (
                         <div
                           key={profile.id}
@@ -573,7 +577,13 @@ export default function AdminDashboardClient({
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex items-center gap-2">
-                                <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 animate-pulse" />
+                                <span
+                                  className={`h-2 w-2 shrink-0 rounded-full ${
+                                    gpsLive
+                                      ? "bg-emerald-400 animate-pulse"
+                                      : "bg-zinc-500"
+                                  }`}
+                                />
                                 <span className="truncate text-xs font-bold text-zinc-100">
                                   {profile.nama_lengkap}
                                 </span>
@@ -585,10 +595,20 @@ export default function AdminDashboardClient({
                                 )}
                               </div>
                             </div>
-                            {latestLocation && (
-                              <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
-                                <Gauge className="h-3 w-3" />
-                                {latestLocation.kecepatan_kmh.toFixed(0)} km/j
+                            {latestLocation ? (
+                              gpsLive ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                                  <Gauge className="h-3 w-3" />
+                                  {latestLocation.kecepatan_kmh.toFixed(0)} km/j
+                                </span>
+                              ) : (
+                                <span className="inline-flex shrink-0 items-center rounded-lg border border-zinc-700 bg-zinc-800/90 px-2 py-0.5 text-[10px] font-semibold text-zinc-300">
+                                  HP Terkunci
+                                </span>
+                              )
+                            ) : (
+                              <span className="inline-flex shrink-0 items-center rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-500">
+                                Menunggu GPS
                               </span>
                             )}
                           </div>

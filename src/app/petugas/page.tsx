@@ -62,11 +62,7 @@ export default async function PetugasPage() {
       .neq("id", user.id)
       .order("is_online", { ascending: false })
       .order("last_seen", { ascending: false }),
-    supabase
-      .from("lokasi_petugas")
-      .select("*")
-      .order("updated_at", { ascending: false })
-      .limit(500),
+    supabase.rpc("get_latest_officer_locations"),
   ]);
 
   const latestByOfficer = new Map<string, LokasiPetugas>();

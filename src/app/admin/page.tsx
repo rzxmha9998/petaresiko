@@ -53,11 +53,7 @@ export default async function AdminPage() {
       .eq("role", "petugas")
       .order("is_online", { ascending: false })
       .order("last_seen", { ascending: false }),
-    supabase
-      .from("lokasi_petugas")
-      .select("*")
-      .order("updated_at", { ascending: false })
-      .limit(500),
+    supabase.rpc("get_latest_officer_locations"),
     supabase
       .from("zona_risiko")
       .select("*")

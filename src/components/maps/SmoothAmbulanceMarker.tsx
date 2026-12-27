@@ -13,6 +13,7 @@ interface SmoothAmbulanceMarkerProps {
   speedKmh?: number;
   isSelected?: boolean;
   isSelf?: boolean;
+  isGpsLive?: boolean;
   onClick?: () => void;
   children?: ReactNode;
 }
@@ -25,6 +26,7 @@ export default function SmoothAmbulanceMarker({
   speedKmh = 0,
   isSelected = false,
   isSelf = false,
+  isGpsLive = true,
   onClick,
   children,
 }: SmoothAmbulanceMarkerProps) {
@@ -40,8 +42,9 @@ export default function SmoothAmbulanceMarker({
         speedKmh,
         isSelected,
         isSelf,
+        isGpsLive,
       }),
-    [label, unitTim, speedKmh, isSelected, isSelf]
+    [label, unitTim, speedKmh, isSelected, isSelf, isGpsLive]
   );
 
   useEffect(() => {
@@ -69,7 +72,6 @@ export default function SmoothAmbulanceMarker({
     const step = (now: number) => {
       const elapsed = now - startTime;
       const t = Math.min(1, elapsed / durationMs);
-      // Ease-out cubic for smooth vehicle glide
       const eased = 1 - Math.pow(1 - t, 3);
       const nextLat = startLat + dLat * eased;
       const nextLng = startLng + dLng * eased;
@@ -98,14 +100,8 @@ export default function SmoothAmbulanceMarker({
       ref={markerRef}
       position={[currentPosRef.current[0], currentPosRef.current[1]]}
       icon={icon}
-      zIndexOffset={isSelf ? 1200 : isSelected ? 1000 : 800}
-      eventHandlers={
-        onClick
-          ? {
-              click: () => onClick(),
-            }
-          : undefined
-      }
+      zIndexOffset={isSelf ? 1200 : isSelected ? 1000 : isGpsLive ? 800 : 600}
+      eventHandlers={onClick ? { click: () => onClick() } : undefined}
     >
       {children ? <Popup>{children}</Popup> : null}
     </Marker>
