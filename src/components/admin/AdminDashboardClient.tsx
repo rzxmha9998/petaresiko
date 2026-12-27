@@ -359,17 +359,19 @@ export default function AdminDashboardClient({
   return (
     <div className="flex h-dvh flex-col bg-[#090b0f] text-zinc-100">
       {/* Header */}
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-950/95 px-3 py-2.5 backdrop-blur-md sm:px-5">
-        <div className="flex items-center gap-3 min-w-0">
-          <BrandLogo size="sm" />
+      <header className="flex items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-950/95 px-2.5 py-2 backdrop-blur-md sm:px-5 sm:py-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden sm:gap-3">
+          <div className="min-w-0 shrink">
+            <BrandLogo size="sm" />
+          </div>
           <span
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[11px] ${
               realtimeStatus === "connected"
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : "border-amber-500/40 bg-amber-500/15 text-amber-300"
             }`}
           >
-            <Radio className="h-3 w-3 animate-pulse" />
+            <Radio className="h-2.5 w-2.5 animate-pulse sm:h-3 sm:w-3" />
             {totalOnlineCount} Online
           </span>
         </div>

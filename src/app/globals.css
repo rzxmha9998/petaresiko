@@ -43,6 +43,21 @@ body {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45) !important;
 }
 
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgba(9, 11, 15, 0.72) !important;
+  color: #a1a1aa !important;
+  border: 1px solid rgba(63, 63, 70, 0.5);
+  backdrop-filter: blur(6px);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: #7dd3fc !important;
+}
+
+.maplibregl-ctrl-attrib-button {
+  filter: invert(0.85);
+}
+
 /* Lightweight compositor-only UI motion */
 @keyframes panel-in {
   from {

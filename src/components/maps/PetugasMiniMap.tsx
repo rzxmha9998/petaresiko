@@ -135,6 +135,8 @@ export default function PetugasMiniMap({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
+    maplibregl.setWorkerUrl("/maplibre-gl-worker.mjs");
+
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: getStyleForBasemap(basemap),
@@ -149,8 +151,13 @@ export default function PetugasMiniMap({
       dragRotate: true,
       touchZoomRotate: true,
       touchPitch: true,
+      attributionControl: false,
     });
 
+    map.addControl(
+      new maplibregl.AttributionControl({ compact: true }),
+      "bottom-right"
+    );
     map.addControl(
       new maplibregl.NavigationControl({
         visualizePitch: true,
