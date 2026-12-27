@@ -1,0 +1,78 @@
+export type UserRole = "admin" | "petugas";
+
+export interface Profile {
+  id: string;
+  nama_lengkap: string;
+  role: UserRole;
+  unit_tim: string;
+  is_online: boolean;
+  last_seen: string;
+  location_requested_at?: string | null;
+  created_at?: string;
+}
+
+export interface LokasiPetugas {
+  id: number;
+  petugas_id: string;
+  latitude: number;
+  longitude: number;
+  kecepatan_kmh: number;
+  updated_at: string;
+}
+
+export interface OfficerTrackingState {
+  profile: Profile;
+  latestLocation: LokasiPetugas | null;
+}
+
+export type RiskLevel = "Tinggi" | "Sedang" | "Rendah";
+
+export interface ZonaRisiko {
+  id: string;
+  nama_zona: string;
+  wilayah: string;
+  jenis_risiko: string;
+  tingkat_risiko: RiskLevel;
+  latitude: number;
+  longitude: number;
+  radius_meter: number;
+  inner_radius_meter: number;
+  fill_opacity: number;
+  deskripsi: string;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export type TmaStatusSiaga = "Normal" | "Siaga 3" | "Siaga 2" | "Siaga 1";
+export type TmaTren = "Naik" | "Stabil" | "Turun";
+
+export interface TmaBanjir {
+  id: string;
+  pintu_air: string;
+  sungai: string;
+  wilayah: string;
+  tinggi_cm: number;
+  batas_siaga3: number;
+  batas_siaga2: number;
+  batas_siaga1: number;
+  status_siaga: TmaStatusSiaga;
+  tren: TmaTren;
+  latitude: number;
+  longitude: number;
+  updated_at: string;
+}
+
+export interface JakartaRiskProperties {
+  id: string;
+  nama_zona: string;
+  wilayah:
+    | "Jakarta Pusat"
+    | "Jakarta Utara"
+    | "Jakarta Barat"
+    | "Jakarta Selatan"
+    | "Jakarta Timur";
+  tingkat_risiko: RiskLevel;
+  indeks_irbi: number;
+  kerentanan: string;
+  deskripsi: string;
+}
