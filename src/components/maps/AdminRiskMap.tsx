@@ -20,7 +20,6 @@ import {
 import {
   buildAmbulanceMarkerHtml,
   createAmbulanceMarkerElement,
-  createRadarBeaconElement,
   getRadarZonePalette,
   getRiskZoneColor,
   isOfficerGpsLive,
@@ -193,8 +192,6 @@ export default function AdminRiskMap({
         entry.marker.remove();
       }
       markersMap.clear();
-      for (const rm of radarMarkersRef.current) rm.remove();
-      radarMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
       styleReadyRef.current = false;
@@ -302,6 +299,40 @@ export default function AdminRiskMap({
             "line-width": 2,
           },
         });
+
+        map.on("click", "radar-zones-fill", (e) => {
+          if (isPickingRadarRef.current) return;
+          const p = e.features?.[0]?.properties as
+            | {
+                nama_zona?: string;
+                wilayah?: string;
+                jenis_risiko?: string;
+                tingkat_risiko?: string;
+                radius_meter?: number;
+                inner_radius_meter?: number | null;
+                deskripsi?: string | null;
+              }
+            | undefined;
+          if (!p) return;
+          new maplibregl.Popup({ offset: 12 })
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<div style="min-width:190px;font-size:12px;color:#18181b;">
+                <div style="font-weight:700;">${p.nama_zona ?? "Zona"}</div>
+                <div style="margin-top:4px;color:#52525b;">${p.wilayah ?? ""} • ${p.jenis_risiko ?? ""} (${p.tingkat_risiko ?? ""})</div>
+                <div style="margin-top:2px;font-weight:500;">${formatZoneRadiusSummary(Number(p.radius_meter ?? 0), p.inner_radius_meter ? Number(p.inner_radius_meter) : undefined)}</div>
+                ${p.deskripsi ? `<p style="margin-top:4px;color:#52525b;">${p.deskripsi}</p>` : ""}
+              </div>`
+            )
+            .addTo(map);
+        });
+
+        map.on("mouseenter", "radar-zones-fill", () => {
+          if (!isPickingRadarRef.current) map.getCanvas().style.cursor = "pointer";
+        });
+        map.on("mouseleave", "radar-zones-fill", () => {
+          if (!isPickingRadarRef.current) map.getCanvas().style.cursor = "";
+        });
       }
 
       // Draft Radar Source + Layers
@@ -367,12 +398,10 @@ export default function AdminRiskMap({
   }, [showRiskLayer]);
 
   // Update Radar Zones GeoJSON + Markers
+  // Update Radar Zones
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-
-    for (const rm of radarMarkersRef.current) rm.remove();
-    radarMarkersRef.current = [];
 
     const src = map.getSource("radar-zones") as maplibregl.GeoJSONSource | undefined;
     if (!showRadarLayer) {
@@ -386,6 +415,13 @@ export default function AdminRiskMap({
         type: "Feature" as const,
         properties: {
           id: zone.id,
+          nama_zona: zone.nama_zona,
+          wilayah: zone.wilayah,
+          jenis_risiko: zone.jenis_risiko,
+          tingkat_risiko: zone.tingkat_risiko,
+          radius_meter: zone.radius_meter,
+          inner_radius_meter: zone.inner_radius_meter,
+          deskripsi: zone.deskripsi ?? "",
           _fillColor: palette.fill,
           _strokeColor: palette.stroke,
           _opacity: zone.fill_opacity ?? 0.3,
@@ -402,23 +438,6 @@ export default function AdminRiskMap({
       };
     });
     src?.setData({ type: "FeatureCollection", features });
-
-    for (const zone of radarZones) {
-      const el = createRadarBeaconElement(zone.tingkat_risiko, zone.nama_zona);
-      const popup = new maplibregl.Popup({ offset: 18 }).setHTML(
-        `<div style="min-width:190px;font-size:12px;color:#18181b;">
-          <div style="font-weight:700;">${zone.nama_zona}</div>
-          <div style="margin-top:4px;color:#52525b;">${zone.wilayah} • ${zone.jenis_risiko} (${zone.tingkat_risiko})</div>
-          <div style="margin-top:2px;font-weight:500;">${formatZoneRadiusSummary(zone.radius_meter, zone.inner_radius_meter)}</div>
-          ${zone.deskripsi ? `<p style="margin-top:4px;color:#52525b;">${zone.deskripsi}</p>` : ""}
-        </div>`
-      );
-      const m = new maplibregl.Marker({ element: el, anchor: "center" })
-        .setLngLat([zone.longitude, zone.latitude])
-        .setPopup(popup)
-        .addTo(map);
-      radarMarkersRef.current.push(m);
-    }
   }, [radarZones, showRadarLayer, basemap]);
 
   // Update Draft Radar

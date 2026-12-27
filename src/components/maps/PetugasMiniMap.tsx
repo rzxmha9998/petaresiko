@@ -14,7 +14,6 @@ import {
 import {
   buildAmbulanceMarkerHtml,
   createAmbulanceMarkerElement,
-  createRadarBeaconElement,
   getRadarZonePalette,
   getRiskZoneColor,
   isOfficerGpsLive,
@@ -105,7 +104,6 @@ export default function PetugasMiniMap({
       }
     >
   >(new Map());
-  const radarMarkersRef = useRef<maplibregl.Marker[]>([]);
 
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -158,8 +156,6 @@ export default function PetugasMiniMap({
         entry.marker.remove();
       }
       markersMap.clear();
-      for (const rm of radarMarkersRef.current) rm.remove();
-      radarMarkersRef.current = [];
       map.remove();
       mapRef.current = null;
       styleReadyRef.current = false;
@@ -244,6 +240,36 @@ export default function PetugasMiniMap({
             "line-width": 2,
           },
         });
+
+        map.on("click", "radar-zones-fill", (e) => {
+          const p = e.features?.[0]?.properties as
+            | {
+                nama_zona?: string;
+                wilayah?: string;
+                tingkat_risiko?: string;
+                radius_meter?: number;
+                inner_radius_meter?: number | null;
+              }
+            | undefined;
+          if (!p) return;
+          new maplibregl.Popup({ offset: 12 })
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<div style="font-size:12px;color:#18181b;">
+                <div style="font-weight:700;">${p.nama_zona ?? "Zona"}</div>
+                <div>${p.wilayah ?? ""} • ${p.tingkat_risiko ?? ""}</div>
+                <div style="color:#52525b;">${formatZoneRadiusSummary(Number(p.radius_meter ?? 0), p.inner_radius_meter ? Number(p.inner_radius_meter) : undefined)}</div>
+              </div>`
+            )
+            .addTo(map);
+        });
+
+        map.on("mouseenter", "radar-zones-fill", () => {
+          map.getCanvas().style.cursor = "pointer";
+        });
+        map.on("mouseleave", "radar-zones-fill", () => {
+          map.getCanvas().style.cursor = "";
+        });
       }
     };
 
@@ -263,9 +289,6 @@ export default function PetugasMiniMap({
     const map = mapRef.current;
     if (!map) return;
 
-    for (const rm of radarMarkersRef.current) rm.remove();
-    radarMarkersRef.current = [];
-
     const src = map.getSource("radar-zones") as maplibregl.GeoJSONSource | undefined;
     if (!showRadarLayer) {
       src?.setData({ type: "FeatureCollection", features: [] });
@@ -278,6 +301,11 @@ export default function PetugasMiniMap({
         type: "Feature" as const,
         properties: {
           id: zone.id,
+          nama_zona: zone.nama_zona,
+          wilayah: zone.wilayah,
+          tingkat_risiko: zone.tingkat_risiko,
+          radius_meter: zone.radius_meter,
+          inner_radius_meter: zone.inner_radius_meter,
           _fillColor: palette.fill,
           _strokeColor: palette.stroke,
           _opacity: zone.fill_opacity ?? 0.3,
@@ -294,22 +322,6 @@ export default function PetugasMiniMap({
       };
     });
     src?.setData({ type: "FeatureCollection", features });
-
-    for (const zone of radarZones) {
-      const el = createRadarBeaconElement(zone.tingkat_risiko, zone.nama_zona);
-      const popup = new maplibregl.Popup({ offset: 18 }).setHTML(
-        `<div style="font-size:12px;color:#18181b;">
-          <div style="font-weight:700;">${zone.nama_zona}</div>
-          <div>${zone.wilayah} • ${zone.tingkat_risiko}</div>
-          <div style="color:#52525b;">${formatZoneRadiusSummary(zone.radius_meter, zone.inner_radius_meter)}</div>
-        </div>`
-      );
-      const m = new maplibregl.Marker({ element: el, anchor: "center" })
-        .setLngLat([zone.longitude, zone.latitude])
-        .setPopup(popup)
-        .addTo(map);
-      radarMarkersRef.current.push(m);
-    }
   }, [radarZones, showRadarLayer, basemap]);
 
   // Update self + peer ambulance markers
