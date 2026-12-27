@@ -100,9 +100,31 @@ export default function PetugasTrackerClient({
   const [loggingOut, setLoggingOut] = useState(false);
 
   const watchIdRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const lastSendTimeRef = useRef<number>(0);
   const lastSentCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const lastLocationRequestRef = useRef<string | null>(initialProfile.location_requested_at ?? null);
+
+  const acquireWakeLock = useCallback(async () => {
+    try {
+      if (typeof navigator !== "undefined" && "wakeLock" in navigator) {
+        wakeLockRef.current = await navigator.wakeLock.request("screen");
+      }
+    } catch {
+      // Wake Lock tidak didukung atau ditolak oleh OS/battery saver
+    }
+  }, []);
+
+  const releaseWakeLock = useCallback(async () => {
+    try {
+      if (wakeLockRef.current) {
+        await wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      }
+    } catch {
+      wakeLockRef.current = null;
+    }
+  }, []);
 
   const pushGpsPoint = useCallback(
     async (lat: number, lng: number, speedMetersPerSec: number | null, force = false) => {
@@ -158,6 +180,17 @@ export default function PetugasTrackerClient({
     setErrorMsg(null);
     setGpsStatus("mencari");
     setIsOnDuty(true);
+    void acquireWakeLock();
+
+    // Langsung ambil koordinat awal saat login tanpa perlu klik tombol
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsStatus("aktif");
+        void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, true);
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
 
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
@@ -179,19 +212,20 @@ export default function PetugasTrackerClient({
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
-  }, [pushGpsPoint]);
+  }, [acquireWakeLock, pushGpsPoint]);
 
   const stopTracking = useCallback(async () => {
     if (watchIdRef.current !== null && typeof navigator !== "undefined") {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
+    await releaseWakeLock();
     setIsOnDuty(false);
     await supabaseRef.current
       .from("profiles")
       .update({ is_online: false, last_seen: new Date().toISOString() })
       .eq("id", profile.id);
-  }, [profile.id]);
+  }, [profile.id, releaseWakeLock]);
 
   useEffect(() => {
     startTracking();
@@ -200,8 +234,52 @@ export default function PetugasTrackerClient({
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
+      void releaseWakeLock();
     };
-  }, [startTracking]);
+  }, [releaseWakeLock, startTracking]);
+
+  // Heartbeat GPS tiap 8 detik + recovery saat layar kembali menyala (visibilitychange)
+  useEffect(() => {
+    if (!isOnDuty) return;
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void acquireWakeLock();
+        if (typeof navigator !== "undefined" && "geolocation" in navigator) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              setGpsStatus("aktif");
+              void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, true);
+            },
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+          );
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    const heartbeat = setInterval(() => {
+      if (typeof navigator !== "undefined" && "geolocation" in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setGpsStatus("aktif");
+            void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed);
+          },
+          () => {},
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+        );
+      }
+    }, 8000);
+
+    return () => {
+      clearInterval(heartbeat);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
+  }, [acquireWakeLock, isOnDuty, pushGpsPoint]);
 
   useEffect(() => {
     const supabase = supabaseRef.current;

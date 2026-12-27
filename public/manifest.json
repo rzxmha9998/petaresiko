@@ -1,0 +1,16 @@
+{
+  "name": "Peta Resiko PK3D DKI Jakarta",
+  "short_name": "Peta Resiko",
+  "description": "Sistem Peta Resiko Banjir & Tracking Unit TRC / Ambulans PK3D DKI Jakarta",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b0f",
+  "theme_color": "#090b0f",
+  "icons": [
+    {
+      "src": "/images/pk3d-logo.png",
+      "sizes": "240x87",
+      "type": "image/png"
+    }
+  ]
+}
