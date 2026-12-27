@@ -13,8 +13,8 @@ import type {
   ZonaRisiko,
 } from "@/types/database";
 import {
-  OPENFREEMAP_LIBERTY_STYLE,
-  SATELLITE_RASTER_STYLE,
+  getFallbackStyleForBasemap,
+  getStyleForBasemap,
   type BasemapId,
 } from "./basemaps";
 import {
@@ -85,13 +85,25 @@ function applyDark3DTheme(map: maplibregl.Map) {
         map.setPaintProperty(layer.id, "fill-color", "#0f1e24");
       } else if (layer.type === "fill-extrusion" && layer.id.includes("building")) {
         map.setPaintProperty(layer.id, "fill-extrusion-color", "#1e293b");
-        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.92);
+        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.9);
       } else if (layer.type === "line" && layer.id.includes("road")) {
         map.setPaintProperty(layer.id, "line-color", "#334155");
-      } else if (layer.type === "symbol") {
-        map.setPaintProperty(layer.id, "text-color", "#cbd5e1");
-        map.setPaintProperty(layer.id, "text-halo-color", "#090b0f");
       }
+    }
+    if (!map.getLayer("building-3d") && map.getSource("openmaptiles")) {
+      map.addLayer({
+        id: "building-3d",
+        type: "fill-extrusion",
+        source: "openmaptiles",
+        "source-layer": "building",
+        minzoom: 13,
+        paint: {
+          "fill-extrusion-color": "#1e293b",
+          "fill-extrusion-height": ["coalesce", ["get", "render_height"], 14],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+          "fill-extrusion-opacity": 0.88,
+        },
+      });
     }
   } catch {
     // Abaikan jika style belum siap
@@ -128,7 +140,10 @@ export default function AdminRiskMap({
       }
     >
   >(new Map());
-  const radarMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const currentBasemapRef = useRef<BasemapId>(basemap);
+  const showRiskLayerRef = useRef(showRiskLayer);
+  const fallbackAttemptedRef = useRef(false);
+  showRiskLayerRef.current = showRiskLayer;
 
   const isPickingRadarRef = useRef(isPickingRadar);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
@@ -137,6 +152,7 @@ export default function AdminRiskMap({
   onPickRadarCoordRef.current = onPickRadarCoord;
   onSelectOfficerRef.current = onSelectOfficer;
 
+  const [styleRevision, setStyleRevision] = useState(0);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -152,10 +168,7 @@ export default function AdminRiskMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style:
-        basemap === "satellite"
-          ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
-          : OPENFREEMAP_LIBERTY_STYLE,
+      style: getStyleForBasemap(basemap),
       center: [106.8037135, -6.217247],
       zoom: 14.2,
       pitch: 58,
@@ -183,38 +196,16 @@ export default function AdminRiskMap({
     map.on("dragstart", () => setAutoRotate(false));
     map.on("touchstart", () => setAutoRotate(false));
 
-    mapRef.current = map;
-    const markersMap = officerMarkersRef.current;
-
-    return () => {
-      for (const entry of markersMap.values()) {
-        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
-        entry.marker.remove();
+    map.on("error", () => {
+      if (!styleReadyRef.current && !fallbackAttemptedRef.current && currentBasemapRef.current !== "satellite") {
+        fallbackAttemptedRef.current = true;
+        map.setStyle(getFallbackStyleForBasemap(currentBasemapRef.current));
       }
-      markersMap.clear();
-      map.remove();
-      mapRef.current = null;
-      styleReadyRef.current = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Handle basemap switch
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    styleReadyRef.current = false;
-    const nextStyle =
-      basemap === "satellite"
-        ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
-        : OPENFREEMAP_LIBERTY_STYLE;
-
-    map.setStyle(nextStyle);
+    });
 
     const onStyleLoad = () => {
       styleReadyRef.current = true;
-      if (basemap === "dark") {
+      if (currentBasemapRef.current === "dark") {
         applyDark3DTheme(map);
       }
 
@@ -244,7 +235,7 @@ export default function AdminRiskMap({
             "fill-color": ["get", "_fillColor"],
             "fill-opacity": ["get", "_opacity"],
           },
-          layout: { visibility: showRiskLayer ? "visible" : "none" },
+          layout: { visibility: showRiskLayerRef.current ? "visible" : "none" },
         });
         map.addLayer({
           id: "jakarta-risk-line",
@@ -254,7 +245,7 @@ export default function AdminRiskMap({
             "line-color": ["get", "_strokeColor"],
             "line-width": 2,
           },
-          layout: { visibility: showRiskLayer ? "visible" : "none" },
+          layout: { visibility: showRiskLayerRef.current ? "visible" : "none" },
         });
 
         map.on("click", "jakarta-risk-fill", (e) => {
@@ -380,13 +371,41 @@ export default function AdminRiskMap({
           },
         });
       }
+
+      setStyleRevision((r) => r + 1);
     };
 
-    map.once("style.load", onStyleLoad);
+    map.on("style.load", onStyleLoad);
     if (map.isStyleLoaded()) {
       onStyleLoad();
     }
-  }, [basemap, showRiskLayer]);
+
+    mapRef.current = map;
+    const markersMap = officerMarkersRef.current;
+
+    return () => {
+      for (const entry of markersMap.values()) {
+        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
+        entry.marker.remove();
+      }
+      markersMap.clear();
+      map.remove();
+      mapRef.current = null;
+      styleReadyRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Handle basemap switch only when basemap actually changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || basemap === currentBasemapRef.current) return;
+
+    currentBasemapRef.current = basemap;
+    fallbackAttemptedRef.current = false;
+    styleReadyRef.current = false;
+    map.setStyle(getStyleForBasemap(basemap));
+  }, [basemap]);
 
   // Toggle Risk Layer visibility
   useEffect(() => {
@@ -438,7 +457,7 @@ export default function AdminRiskMap({
       };
     });
     src?.setData({ type: "FeatureCollection", features });
-  }, [radarZones, showRadarLayer, basemap]);
+  }, [radarZones, showRadarLayer, styleRevision]);
 
   // Update Draft Radar
   useEffect(() => {
@@ -473,7 +492,7 @@ export default function AdminRiskMap({
         },
       ],
     });
-  }, [isPickingRadar, draftRadar]);
+  }, [isPickingRadar, draftRadar, styleRevision]);
 
   // Update Route Polyline
   useEffect(() => {
@@ -498,7 +517,7 @@ export default function AdminRiskMap({
         },
       ],
     });
-  }, [routeOfficerId, routePoints]);
+  }, [routeOfficerId, routePoints, styleRevision]);
 
   // Update Officer Ambulance Markers with smooth 650ms interpolation
   useEffect(() => {
@@ -655,13 +674,13 @@ export default function AdminRiskMap({
       <div ref={containerRef} className="h-full w-full" />
 
       {/* 3D Camera & Rotation Controls */}
-      <div className="absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur-md">
+      <div className="panel-enter absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-700/70 bg-zinc-950/85 p-1 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={toggle3D}
-          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+          className={`btn-tactile rounded-lg px-2.5 py-1 text-[11px] font-bold ${
             is3D
-              ? "bg-sky-500 text-zinc-950"
+              ? "bg-sky-500 text-zinc-950 shadow-sm"
               : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
           }`}
           title="Ubah tampilan 3D / 2D"
@@ -671,7 +690,7 @@ export default function AdminRiskMap({
         <button
           type="button"
           onClick={() => rotateBy(-35)}
-          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kiri"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -679,7 +698,7 @@ export default function AdminRiskMap({
         <button
           type="button"
           onClick={() => rotateBy(35)}
-          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kanan"
         >
           <RotateCw className="h-3.5 w-3.5" />
@@ -687,10 +706,10 @@ export default function AdminRiskMap({
         <button
           type="button"
           onClick={() => setAutoRotate((v) => !v)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+          className={`btn-tactile inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
             autoRotate
-              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-              : "text-zinc-300 hover:bg-zinc-800"
+              ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+              : "text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           }`}
           title="Putar otomatis 360°"
         >

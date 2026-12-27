@@ -7,8 +7,8 @@ import { Compass, RotateCcw, RotateCw } from "lucide-react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import type { OfficerTrackingState, ZonaRisiko } from "@/types/database";
 import {
-  OPENFREEMAP_LIBERTY_STYLE,
-  SATELLITE_RASTER_STYLE,
+  getFallbackStyleForBasemap,
+  getStyleForBasemap,
   type BasemapId,
 } from "./basemaps";
 import {
@@ -59,13 +59,25 @@ function applyDark3DTheme(map: maplibregl.Map) {
         map.setPaintProperty(layer.id, "fill-color", "#0f1e24");
       } else if (layer.type === "fill-extrusion" && layer.id.includes("building")) {
         map.setPaintProperty(layer.id, "fill-extrusion-color", "#1e293b");
-        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.92);
+        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.9);
       } else if (layer.type === "line" && layer.id.includes("road")) {
         map.setPaintProperty(layer.id, "line-color", "#334155");
-      } else if (layer.type === "symbol") {
-        map.setPaintProperty(layer.id, "text-color", "#cbd5e1");
-        map.setPaintProperty(layer.id, "text-halo-color", "#090b0f");
       }
+    }
+    if (!map.getLayer("building-3d") && map.getSource("openmaptiles")) {
+      map.addLayer({
+        id: "building-3d",
+        type: "fill-extrusion",
+        source: "openmaptiles",
+        "source-layer": "building",
+        minzoom: 13,
+        paint: {
+          "fill-extrusion-color": "#1e293b",
+          "fill-extrusion-height": ["coalesce", ["get", "render_height"], 14],
+          "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+          "fill-extrusion-opacity": 0.88,
+        },
+      });
     }
   } catch {
     // Abaikan jika style belum siap
@@ -105,6 +117,12 @@ export default function PetugasMiniMap({
     >
   >(new Map());
 
+  const currentBasemapRef = useRef<BasemapId>(basemap);
+  const showRiskLayerRef = useRef(showRiskLayer);
+  const fallbackAttemptedRef = useRef(false);
+  showRiskLayerRef.current = showRiskLayer;
+
+  const [styleRevision, setStyleRevision] = useState(0);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -119,10 +137,7 @@ export default function PetugasMiniMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style:
-        basemap === "satellite"
-          ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
-          : OPENFREEMAP_LIBERTY_STYLE,
+      style: getStyleForBasemap(basemap),
       center:
         latitude !== null && longitude !== null
           ? [longitude, latitude]
@@ -147,36 +162,16 @@ export default function PetugasMiniMap({
     map.on("dragstart", () => setAutoRotate(false));
     map.on("touchstart", () => setAutoRotate(false));
 
-    mapRef.current = map;
-    const markersMap = markersRef.current;
-
-    return () => {
-      for (const entry of markersMap.values()) {
-        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
-        entry.marker.remove();
+    map.on("error", () => {
+      if (!styleReadyRef.current && !fallbackAttemptedRef.current && currentBasemapRef.current !== "satellite") {
+        fallbackAttemptedRef.current = true;
+        map.setStyle(getFallbackStyleForBasemap(currentBasemapRef.current));
       }
-      markersMap.clear();
-      map.remove();
-      mapRef.current = null;
-      styleReadyRef.current = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-
-    styleReadyRef.current = false;
-    const nextStyle =
-      basemap === "satellite"
-        ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
-        : OPENFREEMAP_LIBERTY_STYLE;
-    map.setStyle(nextStyle);
+    });
 
     const onStyleLoad = () => {
       styleReadyRef.current = true;
-      if (basemap === "dark") applyDark3DTheme(map);
+      if (currentBasemapRef.current === "dark") applyDark3DTheme(map);
 
       if (!map.getSource("jakarta-risk-zones")) {
         const enrichedFeatures = jakartaRiskZones.features.map((f) => {
@@ -203,7 +198,7 @@ export default function PetugasMiniMap({
             "fill-color": ["get", "_fillColor"],
             "fill-opacity": ["get", "_opacity"],
           },
-          layout: { visibility: showRiskLayer ? "visible" : "none" },
+          layout: { visibility: showRiskLayerRef.current ? "visible" : "none" },
         });
         map.addLayer({
           id: "jakarta-risk-line",
@@ -213,7 +208,7 @@ export default function PetugasMiniMap({
             "line-color": ["get", "_strokeColor"],
             "line-width": 2,
           },
-          layout: { visibility: showRiskLayer ? "visible" : "none" },
+          layout: { visibility: showRiskLayerRef.current ? "visible" : "none" },
         });
       }
 
@@ -271,11 +266,38 @@ export default function PetugasMiniMap({
           map.getCanvas().style.cursor = "";
         });
       }
+
+      setStyleRevision((r) => r + 1);
     };
 
-    map.once("style.load", onStyleLoad);
+    map.on("style.load", onStyleLoad);
     if (map.isStyleLoaded()) onStyleLoad();
-  }, [basemap, showRiskLayer]);
+
+    mapRef.current = map;
+    const markersMap = markersRef.current;
+
+    return () => {
+      for (const entry of markersMap.values()) {
+        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
+        entry.marker.remove();
+      }
+      markersMap.clear();
+      map.remove();
+      mapRef.current = null;
+      styleReadyRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || basemap === currentBasemapRef.current) return;
+
+    currentBasemapRef.current = basemap;
+    fallbackAttemptedRef.current = false;
+    styleReadyRef.current = false;
+    map.setStyle(getStyleForBasemap(basemap));
+  }, [basemap]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -322,7 +344,7 @@ export default function PetugasMiniMap({
       };
     });
     src?.setData({ type: "FeatureCollection", features });
-  }, [radarZones, showRadarLayer, basemap]);
+  }, [radarZones, showRadarLayer, styleRevision]);
 
   // Update self + peer ambulance markers
   useEffect(() => {
@@ -511,13 +533,13 @@ export default function PetugasMiniMap({
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
 
-      <div className="absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur-md">
+      <div className="panel-enter absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-700/70 bg-zinc-950/85 p-1 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={toggle3D}
-          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+          className={`btn-tactile rounded-lg px-2.5 py-1 text-[11px] font-bold ${
             is3D
-              ? "bg-sky-500 text-zinc-950"
+              ? "bg-sky-500 text-zinc-950 shadow-sm"
               : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
           }`}
         >
@@ -526,7 +548,7 @@ export default function PetugasMiniMap({
         <button
           type="button"
           onClick={() => rotateBy(-35)}
-          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kiri"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -534,7 +556,7 @@ export default function PetugasMiniMap({
         <button
           type="button"
           onClick={() => rotateBy(35)}
-          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kanan"
         >
           <RotateCw className="h-3.5 w-3.5" />
@@ -542,7 +564,7 @@ export default function PetugasMiniMap({
         <button
           type="button"
           onClick={() => setAutoRotate((v) => !v)}
-          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+          className={`btn-tactile inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
             autoRotate
               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
               : "text-zinc-300 hover:bg-zinc-800"

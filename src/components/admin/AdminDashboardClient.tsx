@@ -479,12 +479,14 @@ export default function AdminDashboardClient({
         </main>
 
         {/* Sidebar Panel: di bawah peta pada mobile (order-2), di kiri pada desktop (lg:order-1) */}
-        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/85 lg:order-1 lg:w-96 lg:flex-none lg:border-r lg:border-zinc-800/90">
-          <div className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
+        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/90 lg:order-1 lg:w-96 lg:flex-none lg:border-r lg:border-zinc-800/90">
+          <div role="tablist" aria-label="Menu Admin" className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "petugas"}
               onClick={() => setActiveTab("petugas")}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+              className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${
                 activeTab === "petugas"
                   ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm"
                   : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -495,8 +497,10 @@ export default function AdminDashboardClient({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "radar"}
               onClick={() => setActiveTab("radar")}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+              className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${
                 activeTab === "radar"
                   ? "border border-amber-500/40 bg-amber-500/15 text-amber-300 shadow-sm"
                   : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -507,8 +511,10 @@ export default function AdminDashboardClient({
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeTab === "tma"}
               onClick={() => setActiveTab("tma")}
-              className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+              className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${
                 activeTab === "tma"
                   ? "border border-sky-500/40 bg-sky-500/15 text-sky-300 shadow-sm"
                   : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
@@ -519,7 +525,7 @@ export default function AdminDashboardClient({
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div key={activeTab} className="panel-enter thin-scroll flex-1 overflow-y-auto p-3 space-y-3">
             {activeTab === "petugas" && (
               <>
                 <div className="space-y-2">
@@ -530,7 +536,7 @@ export default function AdminDashboardClient({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari nama petugas / unit..."
-                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-900/90 py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 transition-colors focus:border-sky-500 focus:outline-none"
                     />
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -539,7 +545,7 @@ export default function AdminDashboardClient({
                         key={unit}
                         type="button"
                         onClick={() => setUnitFilter(unit)}
-                        className={`rounded-xl py-1.5 text-[11px] font-semibold transition ${
+                        className={`btn-tactile rounded-xl py-1.5 text-[11px] font-semibold ${
                           unitFilter === unit
                             ? "bg-sky-500 text-zinc-950 shadow-sm"
                             : "border border-zinc-800 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
@@ -568,7 +574,7 @@ export default function AdminDashboardClient({
                       return (
                         <div
                           key={profile.id}
-                          className={`rounded-2xl border p-3 transition ${
+                          className={`card-interactive rounded-2xl border p-3 ${
                             isSelected
                               ? "border-amber-500/60 bg-amber-500/10 shadow-md"
                               : "border-zinc-800/90 bg-zinc-900/65 hover:border-zinc-700"
@@ -780,7 +786,7 @@ export default function AdminDashboardClient({
       {/* Modal Tambah Petugas */}
       {showCreateOfficer && (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
+          <div className="modal-enter w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-bold text-white">Tambah Akun Petugas</h2>
               <button

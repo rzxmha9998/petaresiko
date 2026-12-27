@@ -100,7 +100,7 @@ export default function LoginForm({ isSupabaseConfigured }: LoginFormProps) {
   };
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
+    <div className="panel-enter w-full max-w-md rounded-2xl border border-zinc-800/90 bg-zinc-950/90 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
       <div className="mb-6 flex items-center justify-between">
         <BrandLogo size="lg" />
         <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300">
@@ -116,7 +116,7 @@ export default function LoginForm({ isSupabaseConfigured }: LoginFormProps) {
             setMode("login");
             setErrorMsg(null);
           }}
-          className={`rounded-lg py-2 text-xs font-semibold transition ${
+          className={`btn-tactile rounded-lg py-2 text-xs font-semibold ${
             mode === "login"
               ? "bg-emerald-500 text-zinc-950 shadow"
               : "text-zinc-400 hover:text-zinc-200"
@@ -130,7 +130,7 @@ export default function LoginForm({ isSupabaseConfigured }: LoginFormProps) {
             setMode("register");
             setErrorMsg(null);
           }}
-          className={`rounded-lg py-2 text-xs font-semibold transition ${
+          className={`btn-tactile rounded-lg py-2 text-xs font-semibold ${
             mode === "register"
               ? "bg-emerald-500 text-zinc-950 shadow"
               : "text-zinc-400 hover:text-zinc-200"

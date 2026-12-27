@@ -418,14 +418,14 @@ export default function PetugasTrackerClient({
             <button type="button" onClick={() => setShowRadarLayer((v) => !v)} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showRadarLayer ? "bg-amber-500/20 text-amber-300" : "text-zinc-400 hover:text-zinc-200"}`}>
               <Radar className="h-3 w-3" />Radar
             </button>
-            <button type="button" onClick={() => setShowPeersLayer((v) => !v)} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showPeersLayer ? "bg-emerald-500/20 text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}>
+            <button type="button" onClick={() => setShowPeersLayer((v) => !v)} className={`btn-tactile inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showPeersLayer ? "bg-emerald-500/20 text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}>
               <MapPin className="h-3 w-3" />Rekan
             </button>
             <div className="h-4 w-px bg-zinc-800" />
             <div className="flex items-center gap-1">
               <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
               {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-                <button key={id} type="button" onClick={() => setBasemap(id)} className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${basemap === id ? "bg-sky-500 text-zinc-950 font-semibold" : "text-zinc-400 hover:text-zinc-200"}`}>
+                <button key={id} type="button" onClick={() => setBasemap(id)} className={`btn-tactile rounded-md px-2 py-0.5 text-[11px] font-medium ${basemap === id ? "bg-sky-500 text-zinc-950 font-semibold shadow-sm" : "text-zinc-400 hover:text-zinc-200"}`}>
                   {BASEMAPS[id].label}
                 </button>
               ))}
@@ -450,26 +450,26 @@ export default function PetugasTrackerClient({
           />
         </main>
 
-        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/85 lg:order-1 lg:w-80 lg:flex-none lg:border-r lg:border-zinc-800/90">
-          <div className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
-            <button type="button" onClick={() => setActiveTab("status")} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${activeTab === "status" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
+        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/90 lg:order-1 lg:w-80 lg:flex-none lg:border-r lg:border-zinc-800/90">
+          <div role="tablist" aria-label="Menu Petugas" className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
+            <button type="button" role="tab" aria-selected={activeTab === "status"} onClick={() => setActiveTab("status")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "status" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
               <Activity className="h-3.5 w-3.5" />Status
             </button>
-            <button type="button" onClick={() => setActiveTab("peers")} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${activeTab === "peers" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
+            <button type="button" role="tab" aria-selected={activeTab === "peers"} onClick={() => setActiveTab("peers")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "peers" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
               <Users className="h-3.5 w-3.5" />Rekan ({onlinePeers.length})
             </button>
-            <button type="button" onClick={() => setActiveTab("tma")} className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${activeTab === "tma" ? "border border-sky-500/40 bg-sky-500/15 text-sky-300" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
+            <button type="button" role="tab" aria-selected={activeTab === "tma"} onClick={() => setActiveTab("tma")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "tma" ? "border border-sky-500/40 bg-sky-500/15 text-sky-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
               <Waves className="h-3.5 w-3.5" />TMA ({tmaList.length})
             </button>
           </div>
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div key={activeTab} className="panel-enter thin-scroll flex-1 overflow-y-auto p-3 space-y-3">
             {activeTab === "status" && (
               <>
                 {errorMsg && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{errorMsg}</div>}
                 <div className="rounded-2xl border border-zinc-800 bg-zinc-900/65 p-3 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-zinc-200">{profile.nama_lengkap} • {profile.unit_tim}</span>
-                    <Radio className="h-4 w-4 text-emerald-400" />
+                    <Radio className="h-4 w-4 text-emerald-400 animate-pulse" />
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="rounded-xl bg-zinc-950/80 p-2.5">
@@ -490,10 +490,10 @@ export default function PetugasTrackerClient({
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setFocusTrigger((n) => n + 1)} disabled={latitude === null} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">
+                  <button type="button" onClick={() => setFocusTrigger((n) => n + 1)} disabled={latitude === null} className="btn-tactile flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">
                     <LocateFixed className="h-3.5 w-3.5 text-sky-400" />Lokasi Saya
                   </button>
-                  <button type="button" onClick={() => setJakartaTrigger((n) => n + 1)} className="flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
+                  <button type="button" onClick={() => setJakartaTrigger((n) => n + 1)} className="btn-tactile flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
                     <Crosshair className="h-3.5 w-3.5 text-emerald-400" />DKI Jakarta
                   </button>
                 </div>
@@ -505,13 +505,13 @@ export default function PetugasTrackerClient({
                   <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-xs text-zinc-400">Belum ada rekan petugas lain yang sedang online.</div>
                 ) : (
                   onlinePeers.map(({ profile: p, latestLocation }) => (
-                    <div key={p.id} className="flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/65 p-2.5">
+                    <div key={p.id} className="card-interactive flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/65 p-2.5">
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold text-zinc-100">{p.nama_lengkap}</div>
                         <div className="text-[11px] text-zinc-400">{p.unit_tim} • {latestLocation ? `${latestLocation.kecepatan_kmh.toFixed(1)} km/j` : "Menunggu GPS"}</div>
                       </div>
                       {latestLocation && (
-                        <button type="button" onClick={() => setPeerFocusTarget({ lat: latestLocation.latitude, lng: latestLocation.longitude, seq: Date.now() })} className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20">
+                        <button type="button" onClick={() => setPeerFocusTarget({ lat: latestLocation.latitude, lng: latestLocation.longitude, seq: Date.now() })} className="btn-tactile rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20">
                           <Navigation className="h-3 w-3" />
                         </button>
                       )}

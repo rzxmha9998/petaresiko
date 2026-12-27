@@ -1,3 +1,5 @@
+import type { StyleSpecification } from "maplibre-gl";
+
 export type BasemapId = "dark" | "voyager" | "satellite";
 
 export interface BasemapConfig {
@@ -6,14 +8,17 @@ export interface BasemapConfig {
   styleUrl: string;
 }
 
+export const OPENFREEMAP_DARK_STYLE =
+  "https://tiles.openfreemap.org/styles/dark";
+
 export const OPENFREEMAP_LIBERTY_STYLE =
   "https://tiles.openfreemap.org/styles/liberty";
 
-export const SATELLITE_RASTER_STYLE = {
-  version: 8 as const,
+export const SATELLITE_RASTER_STYLE: StyleSpecification = {
+  version: 8,
   sources: {
     "esri-satellite": {
-      type: "raster" as const,
+      type: "raster",
       tiles: [
         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       ],
@@ -26,10 +31,62 @@ export const SATELLITE_RASTER_STYLE = {
   layers: [
     {
       id: "esri-satellite-layer",
-      type: "raster" as const,
+      type: "raster",
       source: "esri-satellite",
       minzoom: 0,
       maxzoom: 19,
+    },
+  ],
+};
+
+export const DARK_FALLBACK_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    "carto-dark": {
+      type: "raster",
+      tiles: [
+        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+      ],
+      tileSize: 256,
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxzoom: 19,
+    },
+  },
+  layers: [
+    {
+      id: "carto-dark-layer",
+      type: "raster",
+      source: "carto-dark",
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
+};
+
+export const VOYAGER_FALLBACK_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    "carto-voyager": {
+      type: "raster",
+      tiles: [
+        "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+      ],
+      tileSize: 256,
+      attribution: "&copy; OpenStreetMap &copy; CARTO",
+      maxzoom: 19,
+    },
+  },
+  layers: [
+    {
+      id: "carto-voyager-layer",
+      type: "raster",
+      source: "carto-voyager",
+      minzoom: 0,
+      maxzoom: 20,
     },
   ],
 };
@@ -38,7 +95,7 @@ export const BASEMAPS: Record<BasemapId, BasemapConfig> = {
   dark: {
     id: "dark",
     label: "3D Gelap",
-    styleUrl: OPENFREEMAP_LIBERTY_STYLE,
+    styleUrl: OPENFREEMAP_DARK_STYLE,
   },
   voyager: {
     id: "voyager",
@@ -51,3 +108,19 @@ export const BASEMAPS: Record<BasemapId, BasemapConfig> = {
     styleUrl: OPENFREEMAP_LIBERTY_STYLE,
   },
 };
+
+export function getStyleForBasemap(
+  basemap: BasemapId
+): string | StyleSpecification {
+  if (basemap === "satellite") return SATELLITE_RASTER_STYLE;
+  if (basemap === "voyager") return OPENFREEMAP_LIBERTY_STYLE;
+  return OPENFREEMAP_DARK_STYLE;
+}
+
+export function getFallbackStyleForBasemap(
+  basemap: BasemapId
+): StyleSpecification {
+  if (basemap === "satellite") return SATELLITE_RASTER_STYLE;
+  if (basemap === "voyager") return VOYAGER_FALLBACK_STYLE;
+  return DARK_FALLBACK_STYLE;
+}

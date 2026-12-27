@@ -22,12 +22,13 @@ body {
   padding: 0;
   background: var(--background);
   color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
 }
 
 .tactical-grid {
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
   background-size: 32px 32px;
 }
 
@@ -42,6 +43,72 @@ body {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45) !important;
 }
 
+/* Lightweight compositor-only UI motion */
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.panel-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.modal-enter {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: modal-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.btn-tactile {
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.card-interactive {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (hover: hover) {
+  .card-interactive:hover {
+    transform: translateY(-1px);
+  }
+}
+
+/* Subtle dark scrollbar */
+.thin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
+}
+
 @keyframes radar-pulse {
   0% { transform: scale(0.9); opacity: 0.85; }
   70% { transform: scale(2.4); opacity: 0; }
@@ -49,7 +116,9 @@ body {
 }
 
 .radar-ring-pulse {
-  animation: radar-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: radar-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
 }
 
 @keyframes ambulance-beacon {
@@ -59,5 +128,7 @@ body {
 }
 
 .ambulance-beacon-pulse {
-  animation: ambulance-beacon 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: ambulance-beacon 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
 }
