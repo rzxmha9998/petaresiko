@@ -1,37 +1,26 @@
 "use client";
 
-import "leaflet/dist/leaflet.css";
-import { Fragment, useEffect, useState } from "react";
+import "maplibre-gl/dist/maplibre-gl.css";
+import * as maplibregl from "maplibre-gl";
+import { useEffect, useRef, useState } from "react";
+import { Compass, RotateCcw, RotateCw } from "lucide-react";
+import { jakartaRiskZones } from "@/data/jakartaRiskZones";
+import type { OfficerTrackingState, ZonaRisiko } from "@/types/database";
 import {
-  GeoJSON,
-  MapContainer,
-  Marker,
-  Polygon,
-  Popup,
-  TileLayer,
-  useMap,
-} from "react-leaflet";
-import type { Feature, Polygon as GeoJsonPolygon } from "geojson";
+  OPENFREEMAP_LIBERTY_STYLE,
+  SATELLITE_RASTER_STYLE,
+  type BasemapId,
+} from "./basemaps";
 import {
-  JAKARTA_CENTER,
-  JAKARTA_DEFAULT_ZOOM,
-  jakartaRiskZones,
-} from "@/data/jakartaRiskZones";
-import type {
-  JakartaRiskProperties,
-  OfficerTrackingState,
-  ZonaRisiko,
-} from "@/types/database";
-import { BASEMAPS, type BasemapId } from "./basemaps";
-import {
-  createRadarBeaconIcon,
+  buildAmbulanceMarkerHtml,
+  createAmbulanceMarkerElement,
+  createRadarBeaconElement,
   getRadarZonePalette,
-  getRiskZoneStyle,
+  getRiskZoneColor,
   isOfficerGpsLive,
 } from "./officerIcon";
-import SmoothAmbulanceMarker from "./SmoothAmbulanceMarker";
 import {
-  createHollowCirclePositions,
+  createHollowCircleGeoJsonPositions,
   formatZoneRadiusSummary,
 } from "./zoneGeometry";
 
@@ -59,40 +48,29 @@ interface PetugasMiniMapProps {
   peerFocusTarget: PeerFocusTarget | null;
 }
 
-function MapFlyHelper({
-  latitude,
-  longitude,
-  focusTrigger,
-  jakartaTrigger,
-  peerFocusTarget,
-}: {
-  latitude: number | null;
-  longitude: number | null;
-  focusTrigger: number;
-  jakartaTrigger: number;
-  peerFocusTarget: PeerFocusTarget | null;
-}) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (focusTrigger > 0 && latitude !== null && longitude !== null) {
-      map.flyTo([latitude, longitude], 16, { duration: 0.7 });
+function applyDark3DTheme(map: maplibregl.Map) {
+  try {
+    const layers = map.getStyle()?.layers ?? [];
+    for (const layer of layers) {
+      if (layer.id === "background" && layer.type === "background") {
+        map.setPaintProperty(layer.id, "background-color", "#0b111e");
+      } else if (layer.type === "fill" && layer.id.includes("water")) {
+        map.setPaintProperty(layer.id, "fill-color", "#0c2238");
+      } else if (layer.type === "fill" && (layer.id.includes("park") || layer.id.includes("green") || layer.id.includes("landuse"))) {
+        map.setPaintProperty(layer.id, "fill-color", "#0f1e24");
+      } else if (layer.type === "fill-extrusion" && layer.id.includes("building")) {
+        map.setPaintProperty(layer.id, "fill-extrusion-color", "#1e293b");
+        map.setPaintProperty(layer.id, "fill-extrusion-opacity", 0.92);
+      } else if (layer.type === "line" && layer.id.includes("road")) {
+        map.setPaintProperty(layer.id, "line-color", "#334155");
+      } else if (layer.type === "symbol") {
+        map.setPaintProperty(layer.id, "text-color", "#cbd5e1");
+        map.setPaintProperty(layer.id, "text-halo-color", "#090b0f");
+      }
     }
-  }, [focusTrigger, latitude, longitude, map]);
-
-  useEffect(() => {
-    if (jakartaTrigger > 0) {
-      map.flyTo(JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM, { duration: 0.7 });
-    }
-  }, [jakartaTrigger, map]);
-
-  useEffect(() => {
-    if (peerFocusTarget) {
-      map.flyTo([peerFocusTarget.lat, peerFocusTarget.lng], 15, { duration: 0.7 });
-    }
-  }, [peerFocusTarget, map]);
-
-  return null;
+  } catch {
+    // Abaikan jika style belum siap
+  }
 }
 
 export default function PetugasMiniMap({
@@ -112,7 +90,25 @@ export default function PetugasMiniMap({
   jakartaTrigger,
   peerFocusTarget,
 }: PetugasMiniMapProps) {
-  const tile = BASEMAPS[basemap];
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const styleReadyRef = useRef(false);
+
+  const markersRef = useRef<
+    Map<
+      string,
+      {
+        marker: maplibregl.Marker;
+        pos: [number, number];
+        animId: number | null;
+        lastHtml: string;
+      }
+    >
+  >(new Map());
+  const radarMarkersRef = useRef<maplibregl.Marker[]>([]);
+
+  const [is3D, setIs3D] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -120,119 +116,430 @@ export default function PetugasMiniMap({
     return () => clearInterval(t);
   }, []);
 
-  const onlinePeers = peers.filter(
-    (p) => p.profile.is_online && p.latestLocation !== null
-  );
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style:
+        basemap === "satellite"
+          ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
+          : OPENFREEMAP_LIBERTY_STYLE,
+      center:
+        latitude !== null && longitude !== null
+          ? [longitude, latitude]
+          : [106.8037135, -6.217247],
+      zoom: latitude !== null && longitude !== null ? 15.5 : 14.2,
+      pitch: 58,
+      bearing: -15,
+      maxPitch: 85,
+      dragRotate: true,
+      touchZoomRotate: true,
+      touchPitch: true,
+    });
+
+    map.addControl(
+      new maplibregl.NavigationControl({
+        visualizePitch: true,
+        showCompass: true,
+      }),
+      "bottom-right"
+    );
+
+    map.on("dragstart", () => setAutoRotate(false));
+    map.on("touchstart", () => setAutoRotate(false));
+
+    mapRef.current = map;
+    const markersMap = markersRef.current;
+
+    return () => {
+      for (const entry of markersMap.values()) {
+        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
+        entry.marker.remove();
+      }
+      markersMap.clear();
+      for (const rm of radarMarkersRef.current) rm.remove();
+      radarMarkersRef.current = [];
+      map.remove();
+      mapRef.current = null;
+      styleReadyRef.current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    styleReadyRef.current = false;
+    const nextStyle =
+      basemap === "satellite"
+        ? (SATELLITE_RASTER_STYLE as maplibregl.StyleSpecification)
+        : OPENFREEMAP_LIBERTY_STYLE;
+    map.setStyle(nextStyle);
+
+    const onStyleLoad = () => {
+      styleReadyRef.current = true;
+      if (basemap === "dark") applyDark3DTheme(map);
+
+      if (!map.getSource("jakarta-risk-zones")) {
+        const enrichedFeatures = jakartaRiskZones.features.map((f) => {
+          const c = getRiskZoneColor(f.properties.tingkat_risiko);
+          return {
+            ...f,
+            properties: {
+              ...f.properties,
+              _fillColor: c.fill,
+              _strokeColor: c.stroke,
+              _opacity: c.opacity,
+            },
+          };
+        });
+        map.addSource("jakarta-risk-zones", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: enrichedFeatures },
+        });
+        map.addLayer({
+          id: "jakarta-risk-fill",
+          type: "fill",
+          source: "jakarta-risk-zones",
+          paint: {
+            "fill-color": ["get", "_fillColor"],
+            "fill-opacity": ["get", "_opacity"],
+          },
+          layout: { visibility: showRiskLayer ? "visible" : "none" },
+        });
+        map.addLayer({
+          id: "jakarta-risk-line",
+          type: "line",
+          source: "jakarta-risk-zones",
+          paint: {
+            "line-color": ["get", "_strokeColor"],
+            "line-width": 2,
+          },
+          layout: { visibility: showRiskLayer ? "visible" : "none" },
+        });
+      }
+
+      if (!map.getSource("radar-zones")) {
+        map.addSource("radar-zones", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "radar-zones-fill",
+          type: "fill",
+          source: "radar-zones",
+          paint: {
+            "fill-color": ["get", "_fillColor"],
+            "fill-opacity": ["get", "_opacity"],
+          },
+        });
+        map.addLayer({
+          id: "radar-zones-line",
+          type: "line",
+          source: "radar-zones",
+          paint: {
+            "line-color": ["get", "_strokeColor"],
+            "line-width": 2,
+          },
+        });
+      }
+    };
+
+    map.once("style.load", onStyleLoad);
+    if (map.isStyleLoaded()) onStyleLoad();
+  }, [basemap, showRiskLayer]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const vis = showRiskLayer ? "visible" : "none";
+    if (map.getLayer("jakarta-risk-fill")) map.setLayoutProperty("jakarta-risk-fill", "visibility", vis);
+    if (map.getLayer("jakarta-risk-line")) map.setLayoutProperty("jakarta-risk-line", "visibility", vis);
+  }, [showRiskLayer]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    for (const rm of radarMarkersRef.current) rm.remove();
+    radarMarkersRef.current = [];
+
+    const src = map.getSource("radar-zones") as maplibregl.GeoJSONSource | undefined;
+    if (!showRadarLayer) {
+      src?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    const features = radarZones.map((zone) => {
+      const palette = getRadarZonePalette(zone.tingkat_risiko);
+      return {
+        type: "Feature" as const,
+        properties: {
+          id: zone.id,
+          _fillColor: palette.fill,
+          _strokeColor: palette.stroke,
+          _opacity: zone.fill_opacity ?? 0.3,
+        },
+        geometry: {
+          type: "Polygon" as const,
+          coordinates: createHollowCircleGeoJsonPositions(
+            zone.latitude,
+            zone.longitude,
+            zone.radius_meter,
+            zone.inner_radius_meter
+          ),
+        },
+      };
+    });
+    src?.setData({ type: "FeatureCollection", features });
+
+    for (const zone of radarZones) {
+      const el = createRadarBeaconElement(zone.tingkat_risiko, zone.nama_zona);
+      const popup = new maplibregl.Popup({ offset: 18 }).setHTML(
+        `<div style="font-size:12px;color:#18181b;">
+          <div style="font-weight:700;">${zone.nama_zona}</div>
+          <div>${zone.wilayah} • ${zone.tingkat_risiko}</div>
+          <div style="color:#52525b;">${formatZoneRadiusSummary(zone.radius_meter, zone.inner_radius_meter)}</div>
+        </div>`
+      );
+      const m = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([zone.longitude, zone.latitude])
+        .setPopup(popup)
+        .addTo(map);
+      radarMarkersRef.current.push(m);
+    }
+  }, [radarZones, showRadarLayer, basemap]);
+
+  // Update self + peer ambulance markers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const desired = new Map<
+      string,
+      {
+        lat: number;
+        lng: number;
+        label: string;
+        unitTim: string;
+        speedKmh: number;
+        isSelf: boolean;
+        isGpsLive: boolean;
+      }
+    >();
+
+    if (showPeersLayer) {
+      for (const { profile, latestLocation } of peers) {
+        if (!profile.is_online || !latestLocation) continue;
+        desired.set(profile.id, {
+          lat: latestLocation.latitude,
+          lng: latestLocation.longitude,
+          label: profile.nama_lengkap,
+          unitTim: profile.unit_tim,
+          speedKmh: latestLocation.kecepatan_kmh,
+          isSelf: false,
+          isGpsLive: isOfficerGpsLive(latestLocation.updated_at, nowMs),
+        });
+      }
+    }
+
+    if (isOnDuty && latitude !== null && longitude !== null) {
+      desired.set("__self__", {
+        lat: latitude,
+        lng: longitude,
+        label: `${namaLengkap} (Anda)`,
+        unitTim,
+        speedKmh,
+        isSelf: true,
+        isGpsLive: true,
+      });
+    }
+
+    for (const [id, entry] of markersRef.current.entries()) {
+      if (!desired.has(id)) {
+        if (entry.animId !== null) cancelAnimationFrame(entry.animId);
+        entry.marker.remove();
+        markersRef.current.delete(id);
+      }
+    }
+
+    for (const [id, info] of desired.entries()) {
+      const html = buildAmbulanceMarkerHtml(info);
+      const popupHtml = `
+        <div style="font-size:12px;color:#18181b;">
+          <div style="font-weight:700;">${info.label}</div>
+          <div>Unit: ${info.unitTim} • ${info.isGpsLive ? "GPS Online" : "Standby / HP Terkunci"}</div>
+          <div>Kecepatan: ${info.speedKmh.toFixed(1)} km/jam</div>
+        </div>
+      `;
+
+      const existing = markersRef.current.get(id);
+      if (!existing) {
+        const el = createAmbulanceMarkerElement(info);
+        const popup = new maplibregl.Popup({ offset: 26 }).setHTML(popupHtml);
+        const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+          .setLngLat([info.lng, info.lat])
+          .setPopup(popup)
+          .addTo(map);
+        markersRef.current.set(id, {
+          marker,
+          pos: [info.lng, info.lat],
+          animId: null,
+          lastHtml: html,
+        });
+      } else {
+        if (existing.lastHtml !== html) {
+          existing.marker.getElement().innerHTML = html;
+          existing.lastHtml = html;
+        }
+        existing.marker.getPopup()?.setHTML(popupHtml);
+
+        const [startLng, startLat] = existing.pos;
+        const dLng = info.lng - startLng;
+        const dLat = info.lat - startLat;
+        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
+          if (existing.animId !== null) cancelAnimationFrame(existing.animId);
+          const startTime = performance.now();
+          const duration = 650;
+          const step = (now: number) => {
+            const t = Math.min(1, (now - startTime) / duration);
+            const eased = 1 - Math.pow(1 - t, 3);
+            const nextLng = startLng + dLng * eased;
+            const nextLat = startLat + dLat * eased;
+            existing.pos = [nextLng, nextLat];
+            existing.marker.setLngLat([nextLng, nextLat]);
+            if (t < 1) {
+              existing.animId = requestAnimationFrame(step);
+            } else {
+              existing.animId = null;
+            }
+          };
+          existing.animId = requestAnimationFrame(step);
+        }
+      }
+    }
+  }, [
+    latitude,
+    longitude,
+    speedKmh,
+    namaLengkap,
+    unitTim,
+    isOnDuty,
+    showPeersLayer,
+    peers,
+    nowMs,
+  ]);
+
+  useEffect(() => {
+    if (focusTrigger > 0 && latitude !== null && longitude !== null) {
+      mapRef.current?.flyTo({
+        center: [longitude, latitude],
+        zoom: 16,
+        pitch: is3D ? 58 : 0,
+        duration: 750,
+      });
+    }
+  }, [focusTrigger, latitude, longitude, is3D]);
+
+  useEffect(() => {
+    if (jakartaTrigger > 0) {
+      mapRef.current?.flyTo({
+        center: [106.8037135, -6.217247],
+        zoom: 14.2,
+        pitch: is3D ? 58 : 0,
+        duration: 750,
+      });
+    }
+  }, [jakartaTrigger, is3D]);
+
+  useEffect(() => {
+    if (peerFocusTarget) {
+      mapRef.current?.flyTo({
+        center: [peerFocusTarget.lng, peerFocusTarget.lat],
+        zoom: 15.5,
+        pitch: is3D ? 58 : 0,
+        duration: 750,
+      });
+    }
+  }, [peerFocusTarget, is3D]);
+
+  useEffect(() => {
+    if (!autoRotate) return;
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = now - last;
+      last = now;
+      const map = mapRef.current;
+      if (map) {
+        map.setBearing((map.getBearing() + dt * 0.018) % 360);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoRotate]);
+
+  const toggle3D = () => {
+    const next = !is3D;
+    setIs3D(next);
+    mapRef.current?.easeTo({ pitch: next ? 58 : 0, duration: 500 });
+  };
+
+  const rotateBy = (delta: number) => {
+    setAutoRotate(false);
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({ bearing: map.getBearing() + delta, duration: 350 });
+  };
 
   return (
-    <MapContainer
-      center={latitude !== null && longitude !== null ? [latitude, longitude] : JAKARTA_CENTER}
-      zoom={latitude !== null && longitude !== null ? 15 : JAKARTA_DEFAULT_ZOOM}
-      className="h-full w-full"
-      zoomControl={true}
-    >
-      <TileLayer
-        key={tile.id}
-        url={tile.url}
-        attribution={tile.attribution}
-        maxZoom={tile.maxZoom}
-        className={tile.className}
-      />
+    <div className="relative h-full w-full">
+      <div ref={containerRef} className="h-full w-full" />
 
-      <MapFlyHelper
-        latitude={latitude}
-        longitude={longitude}
-        focusTrigger={focusTrigger}
-        jakartaTrigger={jakartaTrigger}
-        peerFocusTarget={peerFocusTarget}
-      />
-
-      {showRiskLayer && (
-        <GeoJSON
-          data={jakartaRiskZones}
-          style={(feature) => {
-            const props = (feature as Feature<GeoJsonPolygon, JakartaRiskProperties>)?.properties;
-            return getRiskZoneStyle(props?.tingkat_risiko ?? "Sedang");
-          }}
-        />
-      )}
-
-      {showRadarLayer &&
-        radarZones.map((zone) => {
-          const palette = getRadarZonePalette(zone.tingkat_risiko);
-          return (
-            <Fragment key={zone.id}>
-              <Polygon
-                positions={createHollowCirclePositions(
-                  zone.latitude,
-                  zone.longitude,
-                  zone.radius_meter,
-                  zone.inner_radius_meter
-                )}
-                pathOptions={{
-                  color: palette.stroke,
-                  weight: 1.6,
-                  opacity: 0.85,
-                  fillColor: palette.fill,
-                  fillOpacity: zone.fill_opacity ?? 0.3,
-                }}
-              >
-                <Popup>
-                  <div className="text-xs text-zinc-900">
-                    <div className="font-bold">{zone.nama_zona}</div>
-                    <div>{zone.wilayah} • {zone.tingkat_risiko}</div>
-                    <div className="text-zinc-600">{formatZoneRadiusSummary(zone.radius_meter, zone.inner_radius_meter)}</div>
-                  </div>
-                </Popup>
-              </Polygon>
-              <Marker
-                position={[zone.latitude, zone.longitude]}
-                icon={createRadarBeaconIcon(zone.tingkat_risiko, zone.nama_zona)}
-              />
-            </Fragment>
-          );
-        })}
-
-      {showPeersLayer &&
-        onlinePeers.map(({ profile, latestLocation }) => {
-          if (!latestLocation) return null;
-          const gpsLive = isOfficerGpsLive(latestLocation.updated_at, nowMs);
-          return (
-            <SmoothAmbulanceMarker
-              key={profile.id}
-              lat={latestLocation.latitude}
-              lng={latestLocation.longitude}
-              label={profile.nama_lengkap}
-              unitTim={profile.unit_tim}
-              speedKmh={latestLocation.kecepatan_kmh}
-              isGpsLive={gpsLive}
-            >
-              <div className="text-xs text-zinc-900">
-                <div className="font-bold">{profile.nama_lengkap}</div>
-                <div>Unit: {profile.unit_tim} • {gpsLive ? "GPS Online" : "Standby / HP Terkunci"}</div>
-                <div>Kecepatan: {latestLocation.kecepatan_kmh.toFixed(1)} km/jam</div>
-              </div>
-            </SmoothAmbulanceMarker>
-          );
-        })}
-
-      {isOnDuty && latitude !== null && longitude !== null && (
-        <SmoothAmbulanceMarker
-          lat={latitude}
-          lng={longitude}
-          label={`${namaLengkap} (Anda)`}
-          unitTim={unitTim}
-          speedKmh={speedKmh}
-          isSelf={true}
-          isGpsLive={true}
+      <div className="absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur-md">
+        <button
+          type="button"
+          onClick={toggle3D}
+          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+            is3D
+              ? "bg-sky-500 text-zinc-950"
+              : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+          }`}
         >
-          <div className="text-xs text-zinc-900">
-            <div className="font-bold">{namaLengkap} (Posisi Anda)</div>
-            <div>Unit: {unitTim}</div>
-            <div>Kecepatan: {speedKmh.toFixed(1)} km/jam</div>
-          </div>
-        </SmoothAmbulanceMarker>
-      )}
-    </MapContainer>
+          {is3D ? "3D" : "2D"}
+        </button>
+        <button
+          type="button"
+          onClick={() => rotateBy(-35)}
+          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          title="Putar Kiri"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => rotateBy(35)}
+          className="rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800"
+          title="Putar Kanan"
+        >
+          <RotateCw className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setAutoRotate((v) => !v)}
+          className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+            autoRotate
+              ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+              : "text-zinc-300 hover:bg-zinc-800"
+          }`}
+        >
+          <Compass className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
+          <span className="hidden sm:inline">Putar 360°</span>
+        </button>
+      </div>
+    </div>
   );
 }

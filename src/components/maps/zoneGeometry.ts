@@ -5,7 +5,8 @@ function buildCircleRing(
   lng: number,
   radiusMeters: number,
   steps: number,
-  clockwise: boolean
+  clockwise: boolean,
+  lngLatOrder = false
 ): [number, number][] {
   const latRad = (lat * Math.PI) / 180;
   const cosLat = Math.max(0.01, Math.cos(latRad));
@@ -13,13 +14,13 @@ function buildCircleRing(
   const degPerMeterLng = degPerMeterLat / cosLat;
 
   const ring: [number, number][] = [];
-  for (let i = 0; i < steps; i++) {
+  for (let i = 0; i <= steps; i++) {
+    const idx = i % steps;
     const dir = clockwise ? -1 : 1;
-    const angle = dir * ((2 * Math.PI * i) / steps);
-    ring.push([
-      lat + radiusMeters * degPerMeterLat * Math.sin(angle),
-      lng + radiusMeters * degPerMeterLng * Math.cos(angle),
-    ]);
+    const angle = dir * ((2 * Math.PI * idx) / steps);
+    const pLat = lat + radiusMeters * degPerMeterLat * Math.sin(angle);
+    const pLng = lng + radiusMeters * degPerMeterLng * Math.cos(angle);
+    ring.push(lngLatOrder ? [pLng, pLat] : [pLat, pLng]);
   }
   return ring;
 }
@@ -35,11 +36,30 @@ export function createHollowCirclePositions(
     0,
     Math.min(innerRadiusMeters, Math.max(0, outerRadiusMeters - 25))
   );
-  const outerRing = buildCircleRing(lat, lng, outerRadiusMeters, steps, false);
+  const outerRing = buildCircleRing(lat, lng, outerRadiusMeters, steps, false, false);
   if (clampedInner <= 0) {
     return [outerRing];
   }
-  const innerHole = buildCircleRing(lat, lng, clampedInner, steps, true);
+  const innerHole = buildCircleRing(lat, lng, clampedInner, steps, true, false);
+  return [outerRing, innerHole];
+}
+
+export function createHollowCircleGeoJsonPositions(
+  lat: number,
+  lng: number,
+  outerRadiusMeters: number,
+  innerRadiusMeters: number,
+  steps = 72
+): [number, number][][] {
+  const clampedInner = Math.max(
+    0,
+    Math.min(innerRadiusMeters, Math.max(0, outerRadiusMeters - 25))
+  );
+  const outerRing = buildCircleRing(lat, lng, outerRadiusMeters, steps, false, true);
+  if (clampedInner <= 0) {
+    return [outerRing];
+  }
+  const innerHole = buildCircleRing(lat, lng, clampedInner, steps, true, true);
   return [outerRing, innerHole];
 }
 

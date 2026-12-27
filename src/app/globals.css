@@ -31,40 +31,21 @@ body {
   background-size: 32px 32px;
 }
 
-.leaflet-container {
+.maplibregl-map {
   font-family: var(--font-sans);
-  z-index: 0 !important;
   background: #0b111a;
 }
 
-.dark-osm-tiles {
-  filter: brightness(0.68) invert(1) contrast(2.3) hue-rotate(200deg) saturate(0.38);
-}
-
-.leaflet-popup-content-wrapper {
-  border-radius: 10px !important;
+.maplibregl-popup-content {
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45) !important;
 }
 
-.custom-officer-div-icon,
-.custom-radar-div-icon {
-  background: transparent !important;
-  border: none !important;
-}
-
 @keyframes radar-pulse {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.85;
-  }
-  70% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
+  0% { transform: scale(0.9); opacity: 0.85; }
+  70% { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 
 .radar-ring-pulse {
@@ -72,18 +53,9 @@ body {
 }
 
 @keyframes ambulance-beacon {
-  0% {
-    transform: scale(0.75);
-    opacity: 0.85;
-  }
-  70% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.75);
-    opacity: 0;
-  }
+  0% { transform: scale(0.75); opacity: 0.85; }
+  70% { transform: scale(1.75); opacity: 0; }
+  100% { transform: scale(1.75); opacity: 0; }
 }
 
 .ambulance-beacon-pulse {
