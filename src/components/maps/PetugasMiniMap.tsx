@@ -15,7 +15,6 @@ import {
   createAmbulanceMarkerElement,
   getRadarZonePalette,
   getRiskZoneColor,
-  interpolateAngle,
   isOfficerGpsLive,
   isOfficerSessionActive,
 } from "./officerIcon";
@@ -120,7 +119,6 @@ export default function PetugasMiniMap({
       {
         marker: maplibregl.Marker;
         pos: [number, number];
-        bearing: number;
         animId: number | null;
         lastSig: string;
       }
@@ -387,7 +385,6 @@ export default function PetugasMiniMap({
         label: string;
         unitTim: string;
         speedKmh: number;
-        bearing: number;
         isSelf: boolean;
         isGpsLive: boolean;
       }
@@ -406,16 +403,12 @@ export default function PetugasMiniMap({
         ) {
           continue;
         }
-        const bearing = Number.isFinite(latestLocation.bearing)
-          ? ((Number(latestLocation.bearing) % 360) + 360) % 360
-          : 0;
         desired.set(profile.id, {
           lat: latestLocation.latitude,
           lng: latestLocation.longitude,
           label: profile.nama_lengkap,
           unitTim: profile.unit_tim,
           speedKmh: latestLocation.kecepatan_kmh,
-          bearing,
           isSelf: false,
           isGpsLive: isOfficerGpsLive(latestLocation.updated_at, nowMs),
         });
@@ -429,7 +422,6 @@ export default function PetugasMiniMap({
         label: `${namaLengkap} (Anda)`,
         unitTim,
         speedKmh,
-        bearing: 0,
         isSelf: true,
         isGpsLive: true,
       });
@@ -464,28 +456,21 @@ export default function PetugasMiniMap({
         markersRef.current.set(id, {
           marker,
           pos: [info.lng, info.lat],
-          bearing: info.bearing,
           animId: null,
           lastSig: sig,
         });
       } else {
         if (existing.lastSig !== sig) {
-          existing.marker.getElement().innerHTML = buildAmbulanceMarkerHtml({
-            ...info,
-            bearing: existing.bearing,
-          });
+          existing.marker.getElement().innerHTML = buildAmbulanceMarkerHtml(info);
           existing.lastSig = sig;
         }
         existing.marker.getPopup()?.setHTML(popupHtml);
 
         const [startLng, startLat] = existing.pos;
-        const startBearing = existing.bearing;
-        const targetBearing = info.bearing;
         const dLng = info.lng - startLng;
         const dLat = info.lat - startLat;
-        const dAngle = Math.abs(((targetBearing - startBearing + 540) % 360) - 180);
 
-        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7 || dAngle > 0.5) {
+        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
           if (existing.animId !== null) cancelAnimationFrame(existing.animId);
           const startTime = performance.now();
           const duration = 1900;
@@ -493,16 +478,8 @@ export default function PetugasMiniMap({
             const t = Math.min(1, (now - startTime) / duration);
             const nextLng = startLng + dLng * t;
             const nextLat = startLat + dLat * t;
-            const nextBearing = interpolateAngle(startBearing, targetBearing, t);
             existing.pos = [nextLng, nextLat];
-            existing.bearing = nextBearing;
             existing.marker.setLngLat([nextLng, nextLat]);
-            const rotator = existing.marker
-              .getElement()
-              .querySelector<HTMLElement>('[data-ambulance-rotator="true"]');
-            if (rotator) {
-              rotator.style.transform = `rotate(${nextBearing.toFixed(1)}deg)`;
-            }
             if (t < 1) {
               existing.animId = requestAnimationFrame(step);
             } else {

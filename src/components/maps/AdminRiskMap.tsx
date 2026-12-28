@@ -21,7 +21,6 @@ import {
   escapeHtml,
   getRadarZonePalette,
   getRiskZoneColor,
-  interpolateAngle,
   isOfficerGpsLive,
   isOfficerSessionActive,
 } from "./officerIcon";
@@ -143,7 +142,6 @@ export default function AdminRiskMap({
       {
         marker: maplibregl.Marker;
         pos: [number, number];
-        bearing: number;
         animId: number | null;
         lastSig: string;
       }
@@ -571,7 +569,7 @@ export default function AdminRiskMap({
     });
   }, [routeOfficerId, routePoints, styleRevision]);
 
-  // Update Officer Ambulance Markers with smooth 1900ms Touring Go interpolation & bearing
+  // Update Officer Ambulance Markers with smooth 1900ms interpolation (upright 0deg)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -600,9 +598,6 @@ export default function AdminRiskMap({
       if (!latestLocation) continue;
       const gpsLive = isOfficerGpsLive(latestLocation.updated_at, nowMs);
       const isSelected = selectedOfficerId === profile.id;
-      const targetBearing = Number.isFinite(latestLocation.bearing)
-        ? ((Number(latestLocation.bearing) % 360) + 360) % 360
-        : 0;
       const sig = `${profile.nama_lengkap}|${Math.round(latestLocation.kecepatan_kmh)}|${isSelected ? 1 : 0}|${gpsLive ? 1 : 0}`;
 
       const popupHtml = `
@@ -616,7 +611,6 @@ export default function AdminRiskMap({
           </div>
           <div style="margin-top:4px;color:#3f3f46;">
             <div>Kecepatan: <b>${latestLocation.kecepatan_kmh.toFixed(1)} km/jam</b></div>
-            <div>Arah: <b>${Math.round(targetBearing)}°</b></div>
             <div>Koordinat: ${latestLocation.latitude.toFixed(5)}, ${latestLocation.longitude.toFixed(5)}</div>
             <div>Update: ${formatWibTime(latestLocation.updated_at)} WIB</div>
           </div>
@@ -632,7 +626,6 @@ export default function AdminRiskMap({
           label: profile.nama_lengkap,
           unitTim: profile.unit_tim,
           speedKmh: latestLocation.kecepatan_kmh,
-          bearing: targetBearing,
           isSelected,
           isGpsLive: gpsLive,
         });
@@ -647,7 +640,6 @@ export default function AdminRiskMap({
         officerMarkersRef.current.set(profile.id, {
           marker,
           pos: [targetLng, targetLat],
-          bearing: targetBearing,
           animId: null,
           lastSig: sig,
         });
@@ -657,7 +649,6 @@ export default function AdminRiskMap({
             label: profile.nama_lengkap,
             unitTim: profile.unit_tim,
             speedKmh: latestLocation.kecepatan_kmh,
-            bearing: existing.bearing,
             isSelected,
             isGpsLive: gpsLive,
           });
@@ -666,12 +657,10 @@ export default function AdminRiskMap({
         existing.marker.getPopup()?.setHTML(popupHtml);
 
         const [startLng, startLat] = existing.pos;
-        const startBearing = existing.bearing;
         const dLng = targetLng - startLng;
         const dLat = targetLat - startLat;
-        const dAngle = Math.abs(((targetBearing - startBearing + 540) % 360) - 180);
 
-        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7 || dAngle > 0.5) {
+        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
           if (existing.animId !== null) cancelAnimationFrame(existing.animId);
           const startTime = performance.now();
           const duration = 1900;
@@ -679,16 +668,8 @@ export default function AdminRiskMap({
             const t = Math.min(1, (now - startTime) / duration);
             const nextLng = startLng + dLng * t;
             const nextLat = startLat + dLat * t;
-            const nextBearing = interpolateAngle(startBearing, targetBearing, t);
             existing.pos = [nextLng, nextLat];
-            existing.bearing = nextBearing;
             existing.marker.setLngLat([nextLng, nextLat]);
-            const rotator = existing.marker
-              .getElement()
-              .querySelector<HTMLElement>('[data-ambulance-rotator="true"]');
-            if (rotator) {
-              rotator.style.transform = `rotate(${nextBearing.toFixed(1)}deg)`;
-            }
             if (t < 1) {
               existing.animId = requestAnimationFrame(step);
             } else {

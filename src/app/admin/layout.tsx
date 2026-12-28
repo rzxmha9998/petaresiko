@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { AdminProvider } from "@/components/admin/AdminContext";
-import AdminShell from "@/components/admin/AdminShell";
+import SirhaDashboard from "@/components/admin/SirhaDashboard";
 import { createClient } from "@/lib/supabase/server";
 import type {
   LokasiPetugas,
@@ -81,7 +81,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       initialRadarZones={(radarZones ?? []) as ZonaRisiko[]}
       initialTmaList={(tmaList ?? []) as TmaBanjir[]}
     >
-      <AdminShell>{children}</AdminShell>
+      <SirhaDashboard>{children}</SirhaDashboard>
     </AdminProvider>
   );
 }

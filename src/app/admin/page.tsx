@@ -1,5 +1,5 @@
-import AdminDashboardView from "@/components/admin/AdminDashboardView";
+import DashboardAllBento from "@/components/admin/DashboardAllBento";
 
 export default function AdminDashboardPage() {
-  return <AdminDashboardView />;
+  return <DashboardAllBento />;
 }
