@@ -11,6 +11,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Compass,
   Crosshair,
   Gauge,
   Globe,
@@ -21,6 +22,8 @@ import {
   Plus,
   Radar,
   Radio,
+  RotateCcw,
+  RotateCw,
   Route,
   Search,
   Trash2,
@@ -98,6 +101,9 @@ export default function AdminDashboardClient({
   const [basemap, setBasemap] = useState<BasemapId>("dark");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
+  const [is3D, setIs3D] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [rotateTrigger, setRotateTrigger] = useState<{ delta: number; seq: number } | null>(null);
 
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const [routeOfficerId, setRouteOfficerId] = useState<string | null>(null);
@@ -454,15 +460,74 @@ export default function AdminDashboardClient({
                   key={id}
                   type="button"
                   onClick={() => setBasemap(id)}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                  className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${
                     basemap === id
-                      ? "bg-sky-500 text-zinc-950 font-semibold"
+                      ? "bg-sky-500 text-zinc-950 font-semibold shadow-sm"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >
                   {BASEMAPS[id].label}
                 </button>
               ))}
+            </div>
+            <div className="h-4 w-px bg-zinc-800" />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setIs3D((v) => !v);
+                }}
+                className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                  is3D
+                    ? "bg-sky-500 text-zinc-950 shadow-sm"
+                    : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                }`}
+                title="Ubah tampilan 3D / 2D"
+              >
+                {is3D ? "3D" : "2D"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setRotateTrigger({ delta: -35, seq: Date.now() });
+                }}
+                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                title="Putar Kiri"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setRotateTrigger({ delta: 35, seq: Date.now() });
+                }}
+                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                title="Putar Kanan"
+              >
+                <RotateCw className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate((prev) => {
+                    const next = !prev;
+                    if (next && !is3D) setIs3D(true);
+                    return next;
+                  });
+                }}
+                className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  autoRotate
+                    ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                    : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                }`}
+                title="Putar otomatis 360°"
+              >
+                <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">360°</span>
+              </button>
             </div>
           </div>
 
@@ -478,6 +543,10 @@ export default function AdminDashboardClient({
             isPickingRadar={isPickingRadar}
             draftRadar={draftRadar}
             flyTarget={flyTarget}
+            is3D={is3D}
+            autoRotate={autoRotate}
+            rotateTrigger={rotateTrigger}
+            onAutoRotateChange={setAutoRotate}
             onSelectOfficer={(id) => setSelectedOfficerId(id)}
             onPickRadarCoord={(lat, lng) =>
               setRadarForm((p) => ({ ...p, latitude: lat, longitude: lng }))

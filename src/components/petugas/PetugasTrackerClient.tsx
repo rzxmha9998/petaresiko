@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Activity,
+  Compass,
   Crosshair,
   Gauge,
   Globe,
@@ -16,6 +17,8 @@ import {
   Play,
   Radar,
   Radio,
+  RotateCcw,
+  RotateCw,
   Square,
   Users,
   Waves,
@@ -94,6 +97,9 @@ export default function PetugasTrackerClient({
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showPeersLayer, setShowPeersLayer] = useState(true);
+  const [is3D, setIs3D] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(false);
+  const [rotateTrigger, setRotateTrigger] = useState<{ delta: number; seq: number } | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [jakartaTrigger, setJakartaTrigger] = useState(0);
   const [peerFocusTarget, setPeerFocusTarget] = useState<PeerFocusTarget | null>(null);
@@ -428,10 +434,69 @@ export default function PetugasTrackerClient({
             <div className="flex items-center gap-1">
               <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
               {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-                <button key={id} type="button" onClick={() => setBasemap(id)} className={`btn-tactile rounded-md px-2 py-0.5 text-[11px] font-medium ${basemap === id ? "bg-sky-500 text-zinc-950 font-semibold shadow-sm" : "text-zinc-400 hover:text-zinc-200"}`}>
+                <button key={id} type="button" onClick={() => setBasemap(id)} className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${basemap === id ? "bg-sky-500 text-zinc-950 font-semibold shadow-sm" : "text-zinc-400 hover:text-zinc-200"}`}>
                   {BASEMAPS[id].label}
                 </button>
               ))}
+            </div>
+            <div className="h-4 w-px bg-zinc-800" />
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setIs3D((v) => !v);
+                }}
+                className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                  is3D
+                    ? "bg-sky-500 text-zinc-950 shadow-sm"
+                    : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+                }`}
+                title="Ubah tampilan 3D / 2D"
+              >
+                {is3D ? "3D" : "2D"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setRotateTrigger({ delta: -35, seq: Date.now() });
+                }}
+                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                title="Putar Kiri"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate(false);
+                  setRotateTrigger({ delta: 35, seq: Date.now() });
+                }}
+                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                title="Putar Kanan"
+              >
+                <RotateCw className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoRotate((prev) => {
+                    const next = !prev;
+                    if (next && !is3D) setIs3D(true);
+                    return next;
+                  });
+                }}
+                className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                  autoRotate
+                    ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                    : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                }`}
+                title="Putar otomatis 360°"
+              >
+                <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">360°</span>
+              </button>
             </div>
           </div>
           <PetugasMiniMap
@@ -450,6 +515,10 @@ export default function PetugasTrackerClient({
             focusTrigger={focusTrigger}
             jakartaTrigger={jakartaTrigger}
             peerFocusTarget={peerFocusTarget}
+            is3D={is3D}
+            autoRotate={autoRotate}
+            rotateTrigger={rotateTrigger}
+            onAutoRotateChange={setAutoRotate}
           />
         </main>
 

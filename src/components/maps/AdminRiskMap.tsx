@@ -3,7 +3,6 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { Compass, RotateCcw, RotateCw } from "lucide-react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import type {
   JakartaRiskProperties,
@@ -58,6 +57,10 @@ interface AdminRiskMapProps {
   isPickingRadar: boolean;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
+  is3D: boolean;
+  autoRotate: boolean;
+  rotateTrigger: { delta: number; seq: number } | null;
+  onAutoRotateChange: (active: boolean) => void;
   onSelectOfficer: (officerId: string) => void;
   onPickRadarCoord: (lat: number, lng: number) => void;
 }
@@ -123,13 +126,16 @@ export default function AdminRiskMap({
   isPickingRadar,
   draftRadar,
   flyTarget,
+  is3D,
+  autoRotate,
+  rotateTrigger,
+  onAutoRotateChange,
   onSelectOfficer,
   onPickRadarCoord,
 }: AdminRiskMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const styleReadyRef = useRef(false);
-
   const officerMarkersRef = useRef<
     Map<
       string,
@@ -149,15 +155,16 @@ export default function AdminRiskMap({
   const isPickingRadarRef = useRef(isPickingRadar);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
   const onSelectOfficerRef = useRef(onSelectOfficer);
+  const onAutoRotateChangeRef = useRef(onAutoRotateChange);
   isPickingRadarRef.current = isPickingRadar;
   onPickRadarCoordRef.current = onPickRadarCoord;
   onSelectOfficerRef.current = onSelectOfficer;
+  onAutoRotateChangeRef.current = onAutoRotateChange;
 
   const [styleRevision, setStyleRevision] = useState(0);
-  const [is3D, setIs3D] = useState(true);
   const is3DRef = useRef(is3D);
+  const prevIs3DRef = useRef(is3D);
   is3DRef.current = is3D;
-  const [autoRotate, setAutoRotate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -203,8 +210,8 @@ export default function AdminRiskMap({
       }
     });
 
-    map.on("dragstart", () => setAutoRotate(false));
-    map.on("touchstart", () => setAutoRotate(false));
+    map.on("dragstart", () => onAutoRotateChangeRef.current(false));
+    map.on("touchstart", () => onAutoRotateChangeRef.current(false));
 
     map.on("error", () => {
       if (!styleReadyRef.current && !fallbackAttemptedRef.current && currentBasemapRef.current !== "satellite") {
@@ -380,6 +387,14 @@ export default function AdminRiskMap({
             "line-dasharray": [2, 1.5],
           },
         });
+      }
+
+      if (map.getLayer("building-3d")) {
+        map.setLayoutProperty(
+          "building-3d",
+          "visibility",
+          is3DRef.current ? "visible" : "none"
+        );
       }
 
       setStyleRevision((r) => r + 1);
@@ -654,35 +669,17 @@ export default function AdminRiskMap({
     });
   }, [flyTarget]);
 
-  // Auto-rotate 360° animation
+  // Sync 3D / 2D mode
   useEffect(() => {
-    if (!autoRotate) return;
-    let rafId = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = now - last;
-      last = now;
-      const map = mapRef.current;
-      if (map) {
-        map.setBearing((map.getBearing() + dt * 0.025) % 360);
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [autoRotate]);
-
-  const toggle3D = () => {
-    const next = !is3D;
-    setAutoRotate(false);
-    setIs3D(next);
+    if (prevIs3DRef.current === is3D) return;
+    prevIs3DRef.current = is3D;
     const map = mapRef.current;
     if (!map) return;
     if (map.getLayer("building-3d")) {
-      map.setLayoutProperty("building-3d", "visibility", next ? "visible" : "none");
+      map.setLayoutProperty("building-3d", "visibility", is3D ? "visible" : "none");
     }
     map.stop();
-    if (next) {
+    if (is3D) {
       map.easeTo({
         pitch: 58,
         zoom: Math.max(map.getZoom(), 14.5),
@@ -695,85 +692,47 @@ export default function AdminRiskMap({
         duration: 450,
       });
     }
-  };
+  }, [is3D]);
 
-  const rotateBy = (delta: number) => {
-    setAutoRotate(false);
+  // Step rotate left/right
+  useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !rotateTrigger) return;
     map.stop();
-    map.easeTo({ bearing: map.getBearing() + delta, duration: 350 });
-  };
+    map.easeTo({ bearing: map.getBearing() + rotateTrigger.delta, duration: 350 });
+  }, [rotateTrigger]);
 
-  const toggleAutoRotate = () => {
+  // Auto-rotate 360° animation
+  useEffect(() => {
+    if (!autoRotate) return;
     const map = mapRef.current;
-    const next = !autoRotate;
-    if (next && map) {
+    if (map) {
       map.stop();
       if (map.getPitch() < 25) {
-        setIs3D(true);
         if (map.getLayer("building-3d")) {
           map.setLayoutProperty("building-3d", "visibility", "visible");
         }
         map.setPitch(55);
       }
     }
-    setAutoRotate(next);
-  };
+    let rafId = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = now - last;
+      last = now;
+      const m = mapRef.current;
+      if (m) {
+        m.setBearing((m.getBearing() + dt * 0.025) % 360);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [autoRotate]);
 
   return (
     <div className={`relative h-full w-full ${isPickingRadar ? "cursor-crosshair" : ""}`}>
       <div ref={containerRef} className="h-full w-full" />
-
-      {/* 3D Camera & Rotation Controls */}
-      <div
-        onMouseDown={(e) => e.stopPropagation()}
-        onPointerDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        className="panel-enter absolute bottom-3 left-2.5 z-[600] flex items-center gap-1 rounded-xl border border-zinc-700/70 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md"
-      >
-        <button
-          type="button"
-          onClick={toggle3D}
-          className={`btn-tactile cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-            is3D
-              ? "bg-sky-500 text-zinc-950 shadow-sm"
-              : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-          }`}
-          title="Ubah tampilan 3D / 2D"
-        >
-          {is3D ? "3D" : "2D"}
-        </button>
-        <button
-          type="button"
-          onClick={() => rotateBy(-35)}
-          className="btn-tactile cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
-          title="Putar Kiri"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => rotateBy(35)}
-          className="btn-tactile cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
-          title="Putar Kanan"
-        >
-          <RotateCw className="h-3.5 w-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={toggleAutoRotate}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            autoRotate
-              ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-              : "text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
-          }`}
-          title="Putar otomatis 360°"
-        >
-          <Compass className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
-          <span className="hidden sm:inline">Putar 360°</span>
-        </button>
-      </div>
     </div>
   );
 }
