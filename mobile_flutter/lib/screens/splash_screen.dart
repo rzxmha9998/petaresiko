@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'admin_shell_screen.dart';
 import 'live_map_screen.dart';
 import 'login_screen.dart';
 
@@ -79,20 +81,38 @@ class _SplashScreenState extends State<SplashScreen>
 
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) {
-        _goNext();
+        unawaited(_goNext());
       }
     });
 
     _controller.forward();
   }
 
-  void _goNext() {
+  Future<void> _goNext() async {
     if (_navigated || !mounted) return;
     _navigated = true;
 
-    final hasSession = Supabase.instance.client.auth.currentSession != null;
-    final target = hasSession ? const LiveMapScreen() : const LoginScreen();
+    final supabase = Supabase.instance.client;
+    final user = supabase.auth.currentUser;
+    Widget target = const LoginScreen();
 
+    if (user != null) {
+      try {
+        final profile = await supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle();
+        final role = (profile?['role'] as String?) ?? 'petugas';
+        target = role == 'admin'
+            ? const AdminShellScreen()
+            : const LiveMapScreen();
+      } catch (_) {
+        target = const LoginScreen();
+      }
+    }
+
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 350),
@@ -117,7 +137,6 @@ class _SplashScreenState extends State<SplashScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Subtle deep teal ambient radial glow
           AnimatedBuilder(
             animation: _controller,
             builder: (context, child) {
@@ -139,8 +158,6 @@ class _SplashScreenState extends State<SplashScreen>
               );
             },
           ),
-
-          // Main Centered Animated Content
           SafeArea(
             child: AnimatedBuilder(
               animation: _controller,
@@ -153,7 +170,6 @@ class _SplashScreenState extends State<SplashScreen>
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Logo PK3D with Spring Scale + Fade + Diagonal Light Sweep
                           FadeTransition(
                             opacity: _logoOpacity,
                             child: ScaleTransition(
@@ -184,8 +200,6 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ),
                           const SizedBox(height: 22),
-
-                          // Thin Teal-Cyan Accent Divider
                           Transform.scale(
                             scaleX: _dividerScale.value,
                             child: Container(
@@ -205,8 +219,6 @@ class _SplashScreenState extends State<SplashScreen>
                             ),
                           ),
                           const SizedBox(height: 18),
-
-                          // Official Subtitle Reveal
                           FadeTransition(
                             opacity: _subtitleOpacity,
                             child: SlideTransition(

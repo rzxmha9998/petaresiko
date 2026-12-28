@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'admin_shell_screen.dart';
 import 'live_map_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -83,20 +84,31 @@ class _LoginScreenState extends State<LoginScreen>
         return;
       }
 
-      await supabase
+      final profileRow = await supabase
           .from('profiles')
-          .update({
-            'is_online': true,
-            'last_seen': DateTime.now().toUtc().toIso8601String(),
-          })
-          .eq('id', user.id);
+          .select('role')
+          .eq('id', user.id)
+          .maybeSingle();
+      final role = (profileRow?['role'] as String?) ?? 'petugas';
+      final isAdmin = role == 'admin';
+
+      if (!isAdmin) {
+        await supabase
+            .from('profiles')
+            .update({
+              'is_online': true,
+              'last_seen': DateTime.now().toUtc().toIso8601String(),
+            })
+            .eq('id', user.id);
+      }
 
       if (!mounted) return;
+      final targetScreen =
+          isAdmin ? const AdminShellScreen() : const LiveMapScreen();
       Navigator.of(context).pushReplacement(
         PageRouteBuilder(
           transitionDuration: const Duration(milliseconds: 320),
-          pageBuilder: (context, animation, secondaryAnimation) =>
-              const LiveMapScreen(),
+          pageBuilder: (context, animation, secondaryAnimation) => targetScreen,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
           },

@@ -233,6 +233,11 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     } catch (_) {}
 
     _styleReady = true;
+    try {
+      await controller.setSymbolIconAllowOverlap(true);
+      await controller.setSymbolIconIgnorePlacement(true);
+      await controller.setSymbolTextAllowOverlap(true);
+    } catch (_) {}
     _syncRiskGeoJson();
     _syncRadarGeoJson();
     await _syncMarkers();
@@ -360,14 +365,14 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             SymbolOptions(
               geometry: LatLng(info.lat, info.lng),
               iconImage: 'ambulance',
-              iconSize: 0.45,
+              iconSize: 1.65,
               iconRotate: 0.0, // Selalu tegak 0 derajat
               textField: info.label,
-              textOffset: const Offset(0, 1.85),
+              textOffset: const Offset(0, 1.9),
               textSize: 10.5,
               textColor: '#f4f4f5',
               textHaloColor: '#090b0f',
-              textHaloWidth: 1.5,
+              textHaloWidth: 1.6,
             ),
           );
           _symbolsById[id] = sym;
@@ -378,6 +383,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             existing,
             SymbolOptions(
               geometry: LatLng(info.lat, info.lng),
+              iconSize: 1.65,
               iconRotate: 0.0,
               textField: info.label,
             ),
@@ -385,6 +391,203 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         } catch (_) {}
       }
     }
+  }
+
+  void _handleMapClick(LatLng coords) {
+    if (_showRadarLayer) {
+      final sortedZones = [..._radarZones]
+        ..sort((a, b) => a.radiusMeter.compareTo(b.radiusMeter));
+      for (final z in sortedZones) {
+        final dist = haversineMeters(
+          coords.latitude,
+          coords.longitude,
+          z.latitude,
+          z.longitude,
+        );
+        final inner = z.innerRadiusMeter ?? 0;
+        if (dist <= z.radiusMeter && dist >= inner) {
+          _showRadarZoneSheet(z);
+          return;
+        }
+      }
+    }
+
+    if (_showRiskLayer) {
+      for (final rz in jakartaRiskZoneItems) {
+        if (pointInPolygon(coords.latitude, coords.longitude, rz.polygonRing)) {
+          _showRiskZoneSheet(rz);
+          return;
+        }
+      }
+    }
+  }
+
+  void _showRadarZoneSheet(ZonaRisiko z) {
+    final badgeColor = switch (z.tingkatRisiko) {
+      'Tinggi' => const Color(0xFFEF4444),
+      'Sedang' => const Color(0xFFF59E0B),
+      _ => const Color(0xFF10B981),
+    };
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0D1118),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: Color(0xFF1E293B)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: badgeColor),
+                    ),
+                    child: Text(
+                      'Zona Radar • ${z.tingkatRisiko}',
+                      style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    z.wilayah,
+                    style: const TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                z.namaZona,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Radius: ${z.innerRadiusMeter != null && z.innerRadiusMeter! > 0 ? "${z.innerRadiusMeter!.round()} m – " : ""}${z.radiusMeter.round()} m • Kategori: ${z.jenisRisiko}',
+                style: const TextStyle(
+                  color: Color(0xFF38BDF8),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (z.deskripsi != null && z.deskripsi!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  z.deskripsi!,
+                  style: const TextStyle(
+                    color: Color(0xFFCBD5E1),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showRiskZoneSheet(RiskZoneInfo rz) {
+    final badgeColor = rz.tingkatRisiko == 'Tinggi'
+        ? const Color(0xFFEF4444)
+        : const Color(0xFFF59E0B);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0D1118),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: Color(0xFF1E293B)),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: badgeColor),
+                    ),
+                    child: Text(
+                      'Risiko ${rz.tingkatRisiko} • IRBI ${rz.indeksIrbi}',
+                      style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    rz.wilayah,
+                    style: const TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                rz.namaZona,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Kerentanan: ${rz.kerentanan}',
+                style: const TextStyle(
+                  color: Color(0xFF38BDF8),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                rz.deskripsi,
+                style: const TextStyle(
+                  color: Color(0xFFCBD5E1),
+                  fontSize: 12.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleDuty() async {
@@ -700,6 +903,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                       _mapController = controller;
                     },
                     onStyleLoadedCallback: () => unawaited(_onStyleLoaded()),
+                    onMapClick: (_, latLng) => _handleMapClick(latLng),
                     compassEnabled: true,
                     myLocationEnabled: false,
                     rotateGesturesEnabled: true,
