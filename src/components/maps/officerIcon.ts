@@ -161,3 +161,28 @@ export function createAmbulanceMarkerElement(
   el.innerHTML = buildAmbulanceMarkerHtml(opts);
   return el;
 }
+
+export function createTmaPumpMarkerElement(
+  label: string,
+  statusHex: string,
+  tinggiCm: number,
+  isPump = false
+): HTMLDivElement {
+  const safeLabel = escapeHtml(label);
+  const el = document.createElement("div");
+  el.style.cssText =
+    "position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;cursor:pointer;";
+  el.innerHTML = `
+    <div style="width:30px;height:30px;border-radius:9999px;background:#0d1118;border:2px solid ${statusHex};box-shadow:0 3px 10px rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;">
+      ${
+        isPump
+          ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${statusHex}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v5"/><path d="M12 17v5"/><path d="M2 12h5"/><path d="M17 12h5"/><path d="M4.93 4.93l3.54 3.54"/><path d="M15.54 15.54l3.53 3.53"/></svg>`
+          : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${statusHex}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"/></svg>`
+      }
+    </div>
+    <div style="margin-top:2px;max-width:128px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:rgba(13,17,24,0.92);color:#e4e4e7;font-size:9.5px;font-weight:700;padding:1px 5px;border-radius:5px;border:1px solid ${statusHex}88;">
+      ${safeLabel} • ${tinggiCm}cm
+    </div>
+  `;
+  return el;
+}

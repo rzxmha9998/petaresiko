@@ -26,10 +26,8 @@ export default async function LoginPage() {
   }
 
   return (
-    <main className="tactical-grid relative flex min-h-screen items-center justify-center bg-[#090b0f] px-4 py-10">
-      <div className="relative z-10 flex w-full justify-center">
-        <LoginForm isSupabaseConfigured={isConfigured} />
-      </div>
+    <main className="tactical-grid flex min-h-dvh items-center justify-center bg-[#090b0f] px-4 py-8">
+      <LoginForm isSupabaseConfigured={isConfigured} />
     </main>
   );
 }

@@ -41,6 +41,7 @@ export interface ZonaRisiko {
   inner_radius_meter: number;
   fill_opacity: number;
   deskripsi: string;
+  group_id?: string | null;
   created_by?: string | null;
   created_at: string;
 }

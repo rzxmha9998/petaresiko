@@ -1,0 +1,332 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, type FormEvent, type ReactNode } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  LayoutDashboard,
+  LogOut,
+  Map as MapIcon,
+  Radio,
+  RefreshCw,
+  UserPlus,
+  X,
+} from "lucide-react";
+import BrandLogo from "@/components/common/BrandLogo";
+import { useAdminData } from "@/components/admin/AdminContext";
+
+function formatWibClock(iso: string) {
+  try {
+    return (
+      new Intl.DateTimeFormat("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        timeZone: "Asia/Jakarta",
+      }).format(new Date(iso)) + " WIB"
+    );
+  } catch {
+    return "";
+  }
+}
+
+export default function AdminShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const {
+    onlineOfficers,
+    realtimeStatus,
+    lastRefreshedAt,
+    refreshing,
+    refreshAll,
+    createOfficerAccount,
+    logout,
+  } = useAdminData();
+
+  const [collapsed, setCollapsed] = useState(false);
+  const [showCreateOfficer, setShowCreateOfficer] = useState(false);
+  const [newOfficer, setNewOfficer] = useState({
+    nama: "",
+    email: "",
+    password: "",
+    unit: "Ambulans" as "Ambulans" | "TRC",
+  });
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const isMapRoute = pathname?.startsWith("/admin/peta");
+  const pageTitle = isMapRoute ? "Peta Live Operasional" : "Dashboard Operasional";
+
+  const handleCreateOfficer = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreateError(null);
+    setCreating(true);
+    const { error } = await createOfficerAccount(newOfficer);
+    setCreating(false);
+    if (error) {
+      setCreateError(error);
+      return;
+    }
+    setShowCreateOfficer(false);
+    setNewOfficer({ nama: "", email: "", password: "", unit: "Ambulans" });
+  };
+
+  return (
+    <div className="flex h-dvh w-full overflow-hidden bg-[#090b0f] text-zinc-100">
+      {/* Collapsible Desktop Sidebar */}
+      <aside
+        className={`hidden shrink-0 flex-col border-r border-zinc-800 bg-[#0d1118] transition-[width] duration-200 lg:flex ${
+          collapsed ? "w-16" : "w-60"
+        }`}
+      >
+        <div className="flex h-14 items-center justify-between border-b border-zinc-800 px-3">
+          {!collapsed && (
+            <div className="min-w-0 overflow-hidden">
+              <BrandLogo size="sm" />
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="btn-tactile ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-zinc-800 bg-[#121722] text-zinc-400 hover:text-zinc-100"
+            title={collapsed ? "Perluas Sidebar" : "Ciutkan Sidebar"}
+          >
+            {collapsed ? (
+              <ChevronRight className="h-4 w-4" />
+            ) : (
+              <ChevronLeft className="h-4 w-4" />
+            )}
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-1 p-2.5" aria-label="Navigasi Admin">
+          <Link
+            href="/admin"
+            className={`btn-tactile flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold ${
+              !isMapRoute
+                ? "border border-zinc-700 bg-[#171d2a] text-white"
+                : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+            }`}
+            title="Dashboard"
+          >
+            <LayoutDashboard className="h-4 w-4 shrink-0 text-sky-400" />
+            {!collapsed && <span>Dashboard</span>}
+          </Link>
+
+          <Link
+            href="/admin/peta"
+            className={`btn-tactile flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold ${
+              isMapRoute
+                ? "border border-zinc-700 bg-[#171d2a] text-white"
+                : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+            }`}
+            title="Peta Live"
+          >
+            <MapIcon className="h-4 w-4 shrink-0 text-emerald-400" />
+            {!collapsed && (
+              <span className="flex flex-1 items-center justify-between">
+                <span>Peta Live</span>
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                  {onlineOfficers.length}
+                </span>
+              </span>
+            )}
+          </Link>
+        </nav>
+
+        <div className="border-t border-zinc-800 p-2.5 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setShowCreateOfficer(true)}
+            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-800 bg-[#121722] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:bg-[#171d2a]"
+            title="Tambah Petugas"
+          >
+            <UserPlus className="h-4 w-4 shrink-0 text-sky-400" />
+            {!collapsed && <span>Tambah Petugas</span>}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+            title="Logout"
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Logout</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Top Bar */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d1118] px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="lg:hidden">
+              <BrandLogo size="sm" />
+            </div>
+            <div className="hidden lg:block">
+              <h1 className="text-sm font-bold tracking-tight text-zinc-100">
+                {pageTitle}
+              </h1>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                realtimeStatus === "connected"
+                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-300"
+              }`}
+            >
+              <Radio className="h-2.5 w-2.5 animate-pulse" />
+              {onlineOfficers.length} Live
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="hidden text-[11px] text-zinc-400 sm:inline">
+              Terakhir diperbarui:{" "}
+              <strong className="font-mono text-zinc-200">
+                {formatWibClock(lastRefreshedAt)}
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshAll()}
+              disabled={refreshing}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121722] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700 disabled:opacity-50"
+              title="Refresh Data Sekarang"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-sky-400 ${refreshing ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">Refresh</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateOfficer(true)}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-800 bg-[#121722] p-1.5 text-sky-400 lg:hidden"
+              title="Tambah Petugas"
+            >
+              <UserPlus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-300 lg:hidden"
+              title="Logout"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Page Body */}
+        <main className="min-h-0 flex-1 overflow-hidden pb-14 lg:pb-0">
+          {children}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Navigasi Mobile"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-2 border-t border-zinc-800 bg-[#0d1118] lg:hidden"
+      >
+        <Link
+          href="/admin"
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+            !isMapRoute ? "text-sky-400" : "text-zinc-400"
+          }`}
+        >
+          <LayoutDashboard className="h-4 w-4" />
+          <span>Dashboard</span>
+        </Link>
+        <Link
+          href="/admin/peta"
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
+            isMapRoute ? "text-emerald-400" : "text-zinc-400"
+          }`}
+        >
+          <MapIcon className="h-4 w-4" />
+          <span>Peta Live ({onlineOfficers.length})</span>
+        </Link>
+      </nav>
+
+      {/* Modal Tambah Petugas */}
+      {showCreateOfficer && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/75 p-4">
+          <div className="modal-enter w-full max-w-md rounded-2xl border border-zinc-800 bg-[#11151d] p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-white">Tambah Akun Petugas</h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateOfficer(false)}
+                className="cursor-pointer rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {createError && (
+              <div className="mb-3 rounded-xl border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-300">
+                {createError}
+              </div>
+            )}
+            <form onSubmit={handleCreateOfficer} className="space-y-3">
+              <input
+                type="text"
+                required
+                placeholder="Nama Lengkap / Call Sign"
+                value={newOfficer.nama}
+                onChange={(e) =>
+                  setNewOfficer((p) => ({ ...p, nama: e.target.value }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+              <select
+                value={newOfficer.unit}
+                onChange={(e) =>
+                  setNewOfficer((p) => ({
+                    ...p,
+                    unit: e.target.value as "Ambulans" | "TRC",
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              >
+                <option value="Ambulans">Ambulans</option>
+                <option value="TRC">TRC</option>
+              </select>
+              <input
+                type="email"
+                required
+                placeholder="Email"
+                value={newOfficer.email}
+                onChange={(e) =>
+                  setNewOfficer((p) => ({ ...p, email: e.target.value }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="Password (min. 6 karakter)"
+                value={newOfficer.password}
+                onChange={(e) =>
+                  setNewOfficer((p) => ({ ...p, password: e.target.value }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={creating}
+                className="btn-tactile w-full cursor-pointer rounded-xl bg-emerald-500 py-2.5 text-xs font-bold text-zinc-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {creating ? "Menyimpan..." : "Buat Akun Petugas"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

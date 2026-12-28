@@ -4,11 +4,12 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
+import { getSiagaBadgeStyles } from "@/lib/tmaUtils";
 import type {
   JakartaRiskProperties,
   LokasiPetugas,
   OfficerTrackingState,
-  RiskLevel,
+  TmaBanjir,
   ZonaRisiko,
 } from "@/types/database";
 import {
@@ -19,6 +20,8 @@ import {
 import {
   buildAmbulanceMarkerHtml,
   createAmbulanceMarkerElement,
+  createTmaPumpMarkerElement,
+  escapeHtml,
   getRadarZonePalette,
   getRiskZoneColor,
   interpolateAngle,
@@ -33,9 +36,9 @@ import {
 export interface DraftRadarState {
   latitude: number | null;
   longitude: number | null;
-  tingkatRisiko: RiskLevel;
-  radiusMeter: number;
-  innerRadiusMeter: number;
+  merahRadius: number;
+  kuningRadius: number;
+  hijauRadius: number;
   fillOpacity: number;
 }
 
@@ -49,8 +52,10 @@ export interface MapFlyTarget {
 interface AdminRiskMapProps {
   officers: OfficerTrackingState[];
   radarZones: ZonaRisiko[];
+  tmaList: TmaBanjir[];
   showRiskLayer: boolean;
   showRadarLayer: boolean;
+  showTmaLayer: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
   routeOfficerId: string | null;
@@ -118,8 +123,10 @@ function applyDark3DTheme(map: maplibregl.Map) {
 export default function AdminRiskMap({
   officers,
   radarZones,
+  tmaList,
   showRiskLayer,
   showRadarLayer,
+  showTmaLayer,
   basemap,
   selectedOfficerId,
   routeOfficerId,
@@ -149,6 +156,7 @@ export default function AdminRiskMap({
       }
     >
   >(new Map());
+  const tmaMarkersRef = useRef<maplibregl.Marker[]>([]);
   const currentBasemapRef = useRef<BasemapId>(basemap);
   const showRiskLayerRef = useRef(showRiskLayer);
   const fallbackAttemptedRef = useRef(false);
@@ -486,7 +494,7 @@ export default function AdminRiskMap({
     src?.setData({ type: "FeatureCollection", features });
   }, [radarZones, showRadarLayer, styleRevision]);
 
-  // Update Draft Radar
+  // Update Draft Radar (3 Cincin Konsentris Live Preview)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -496,30 +504,100 @@ export default function AdminRiskMap({
       src.setData({ type: "FeatureCollection", features: [] });
       return;
     }
-    const palette = getRadarZonePalette(draftRadar.tingkatRisiko);
+
+    const { latitude: lat, longitude: lng, merahRadius, kuningRadius, hijauRadius, fillOpacity } =
+      draftRadar;
+
+    const ringSpecs = [
+      {
+        level: "Rendah" as const,
+        outer: hijauRadius,
+        inner: kuningRadius,
+        opacity: Math.max(0.12, fillOpacity - 0.1),
+      },
+      {
+        level: "Sedang" as const,
+        outer: kuningRadius,
+        inner: merahRadius,
+        opacity: Math.max(0.15, fillOpacity - 0.05),
+      },
+      {
+        level: "Tinggi" as const,
+        outer: merahRadius,
+        inner: 0,
+        opacity: fillOpacity,
+      },
+    ].filter((r) => r.outer > r.inner && r.outer > 0);
+
     src.setData({
       type: "FeatureCollection",
-      features: [
-        {
+      features: ringSpecs.map((ring) => {
+        const palette = getRadarZonePalette(ring.level);
+        return {
           type: "Feature",
           properties: {
             _fillColor: palette.fill,
             _strokeColor: palette.stroke,
-            _opacity: draftRadar.fillOpacity,
+            _opacity: ring.opacity,
           },
           geometry: {
             type: "Polygon",
             coordinates: createHollowCircleGeoJsonPositions(
-              draftRadar.latitude,
-              draftRadar.longitude,
-              draftRadar.radiusMeter,
-              draftRadar.innerRadiusMeter
+              lat,
+              lng,
+              ring.outer,
+              ring.inner
             ),
           },
-        },
-      ],
+        };
+      }),
     });
   }, [isPickingRadar, draftRadar, styleRevision]);
+
+  // Update Pompa Air / TMA Markers
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    for (const m of tmaMarkersRef.current) m.remove();
+    tmaMarkersRef.current = [];
+
+    if (!showTmaLayer) return;
+
+    for (const item of tmaList) {
+      if (!Number.isFinite(item.latitude) || !Number.isFinite(item.longitude)) continue;
+      const styles = getSiagaBadgeStyles(item.status_siaga);
+      const isPump =
+        item.id.toLowerCase().includes("pompa") ||
+        item.pintu_air.toLowerCase().includes("pompa");
+      const el = createTmaPumpMarkerElement(
+        item.pintu_air,
+        styles.hex,
+        item.tinggi_cm,
+        isPump
+      );
+
+      const popupHtml = `
+        <div style="min-width:210px;font-size:12px;color:#18181b;">
+          <div style="font-weight:700;color:#09090b;">${escapeHtml(item.pintu_air)}</div>
+          <div style="margin-top:2px;color:#52525b;">${escapeHtml(item.wilayah)} • ${escapeHtml(item.sungai)}</div>
+          <div style="margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span>TMA: <b>${item.tinggi_cm} cm</b></span>
+            <span style="font-weight:700;color:${styles.hex};">${escapeHtml(item.status_siaga)}</span>
+          </div>
+          <div style="margin-top:3px;color:#3f3f46;">Tren: <b>${escapeHtml(item.tren)}</b> • Siaga 1: ${item.batas_siaga1} cm</div>
+          <div style="margin-top:2px;color:#71717a;font-size:11px;">Update: ${formatWibTime(item.updated_at)} WIB</div>
+        </div>
+      `;
+
+      const popup = new maplibregl.Popup({ offset: 20 }).setHTML(popupHtml);
+      const marker = new maplibregl.Marker({ element: el, anchor: "center" })
+        .setLngLat([item.longitude, item.latitude])
+        .setPopup(popup)
+        .addTo(map);
+      tmaMarkersRef.current.push(marker);
+    }
+  }, [tmaList, showTmaLayer]);
 
   // Update Route Polyline
   useEffect(() => {
