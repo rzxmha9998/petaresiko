@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Compass,
   Crosshair,
-  Droplets,
   Gauge,
   Globe,
   Layers,
@@ -64,7 +63,6 @@ export default function AdminLiveMapView() {
     officers,
     onlineOfficers,
     radarZones,
-    tmaList,
     nowMs,
     requestingLocId,
     requestOfficerLocation,
@@ -82,7 +80,6 @@ export default function AdminLiveMapView() {
   const [basemap, setBasemap] = useState<BasemapId>("dark");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
-  const [showTmaLayer, setShowTmaLayer] = useState(true);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [rotateTrigger, setRotateTrigger] = useState<{
@@ -231,10 +228,8 @@ export default function AdminLiveMapView() {
       <AdminRiskMap
         officers={officers}
         radarZones={radarZones}
-        tmaList={tmaList}
         showRiskLayer={showRiskLayer}
         showRadarLayer={showRadarLayer}
-        showTmaLayer={showTmaLayer}
         basemap={basemap}
         selectedOfficerId={selectedOfficerId}
         routeOfficerId={routeOfficerId}
@@ -302,19 +297,6 @@ export default function AdminLiveMapView() {
         >
           <Radar className="h-3 w-3" />
           <span className="hidden sm:inline">Radar</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowTmaLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showTmaLayer
-              ? "bg-sky-500/20 text-sky-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Tampilkan / Sembunyikan Titik Pompa Air & TMA"
-        >
-          <Droplets className="h-3 w-3" />
-          <span className="hidden sm:inline">Pompa / TMA</span>
         </button>
 
         <div className="h-4 w-px bg-zinc-800" />
