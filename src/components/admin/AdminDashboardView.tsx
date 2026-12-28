@@ -66,8 +66,8 @@ export default function AdminDashboardView() {
     : null;
 
   return (
-    <div className="panel-enter thin-scroll h-full overflow-y-auto p-4 sm:p-6">
-      <div className="mx-auto max-w-7xl space-y-6">
+    <div className="panel-enter thin-scroll h-full overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+      <div className="w-full space-y-6">
         {/* Top Summary Cards */}
         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-xl border border-zinc-800 bg-[#0d1118] p-4">

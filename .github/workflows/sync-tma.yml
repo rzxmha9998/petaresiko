@@ -1,0 +1,36 @@
+name: Sync TMA Banjir
+
+on:
+  schedule:
+    # Jalankan setiap 15 menit
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync-tma:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger TMA Sync Endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ secrets.APP_URL || 'https://jakarta-officer-tracker.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "Error: CRON_SECRET secret is not set in GitHub Actions."
+            exit 1
+          fi
+
+          http_code=$(curl -sS -o /tmp/sync-tma-response.json -w "%{http_code}" \
+            -X POST "${APP_URL%/}/api/cron/sync-tma" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+
+          echo "HTTP Status: $http_code"
+          cat /tmp/sync-tma-response.json
+          echo ""
+
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "TMA sync failed with status $http_code"
+            exit 1
+          fi

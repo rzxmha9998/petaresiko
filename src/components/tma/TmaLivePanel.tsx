@@ -124,7 +124,7 @@ export default function TmaLivePanel({
           className={
             compact
               ? "space-y-2"
-              : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+              : "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
           }
         >
           {sorted.map((item) => {
