@@ -5,7 +5,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
+import { animate, stagger } from "animejs";
 import {
+  ChevronDown,
   Compass,
   Crosshair,
   Gauge,
@@ -90,6 +92,15 @@ function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number
   return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
+function tapScale(el: HTMLElement | null) {
+  if (!el) return;
+  animate(el, {
+    scale: [0.94, 1],
+    duration: 160,
+    ease: "outCubic",
+  });
+}
+
 interface PetugasTrackerClientProps {
   initialProfile: Profile;
   initialRadarZones: ZonaRisiko[];
@@ -103,6 +114,13 @@ export default function PetugasTrackerClient({
 }: PetugasTrackerClientProps) {
   const router = useRouter();
   const supabaseRef = useRef(createClient());
+
+  const headerRef = useRef<HTMLElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const quickBarRef = useRef<HTMLDivElement | null>(null);
+  const footerRef = useRef<HTMLElement | null>(null);
+  const peersDrawerRef = useRef<HTMLDivElement | null>(null);
+  const basemapMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [profile, setProfile] = useState<Profile>(initialProfile);
   const [isOnDuty, setIsOnDuty] = useState<boolean>(initialProfile.is_online);
@@ -119,6 +137,7 @@ export default function PetugasTrackerClient({
   const [radarZones, setRadarZones] = useState<ZonaRisiko[]>(initialRadarZones);
 
   const [basemap, setBasemap] = useState<BasemapId>("dark");
+  const [basemapMenuOpen, setBasemapMenuOpen] = useState(false);
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showPeersLayer, setShowPeersLayer] = useState(true);
@@ -140,6 +159,54 @@ export default function PetugasTrackerClient({
   const lastHistoryCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
   const lastBearingRef = useRef<number>(0);
   const lastLocationRequestRef = useRef<string | null>(initialProfile.location_requested_at ?? null);
+
+  // Stagger entrance GPU-accelerated (transform & opacity saja) saat halaman dibuka
+  useEffect(() => {
+    const targets = [
+      headerRef.current,
+      toolbarRef.current,
+      quickBarRef.current,
+      footerRef.current,
+    ].filter((el): el is HTMLElement => el !== null);
+
+    if (targets.length === 0) return;
+
+    const anim = animate(targets, {
+      opacity: [0, 1],
+      translateY: [10, 0],
+      duration: 360,
+      delay: stagger(55),
+      ease: "outCubic",
+    });
+
+    return () => {
+      anim.pause();
+    };
+  }, []);
+
+  // Animasi buka drawer rekan (transform & opacity)
+  useEffect(() => {
+    if (!showPeersDrawer || !peersDrawerRef.current) return;
+    animate(peersDrawerRef.current, {
+      opacity: [0, 1],
+      translateY: [12, 0],
+      scale: [0.97, 1],
+      duration: 220,
+      ease: "outCubic",
+    });
+  }, [showPeersDrawer]);
+
+  // Animasi buka dropdown basemap (transform & opacity)
+  useEffect(() => {
+    if (!basemapMenuOpen || !basemapMenuRef.current) return;
+    animate(basemapMenuRef.current, {
+      opacity: [0, 1],
+      translateY: [-6, 0],
+      scale: [0.96, 1],
+      duration: 180,
+      ease: "outCubic",
+    });
+  }, [basemapMenuOpen]);
 
   const acquireWakeLock = useCallback(async () => {
     try {
@@ -554,7 +621,8 @@ export default function PetugasTrackerClient({
     };
   }, [profile.id, pushGpsPoint]);
 
-  const handleLogout = async () => {
+  const handleLogout = async (target: HTMLElement) => {
+    tapScale(target);
     setLoggingOut(true);
     try {
       await stopTracking();
@@ -590,8 +658,11 @@ export default function PetugasTrackerClient({
 
   return (
     <div className="flex h-dvh flex-col bg-[#090b0f] text-zinc-100">
-      {/* Compact Tactical Header (No blur / glassmorphism) */}
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d1118] px-3 py-2 sm:px-5">
+      {/* Compact Tactical Header with safe-area-inset-top */}
+      <header
+        ref={headerRef}
+        className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d1118] px-3 pb-2 pt-[calc(0.5rem+env(safe-area-inset-top))] sm:px-5"
+      >
         <div className="flex min-w-0 items-center gap-2.5">
           <BrandLogo size="sm" />
           <div className="h-5 w-px bg-zinc-800" />
@@ -621,75 +692,85 @@ export default function PetugasTrackerClient({
 
       {/* Dominant Map Viewport */}
       <main className="relative min-h-0 flex-1 bg-[#090b0f]">
-        {/* Lightweight Solid Floating Toolbar (No backdrop-blur, no heavy shadows) */}
-        <div className="absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-800 bg-[#0d1118] p-1">
-          <button
-            type="button"
-            onClick={() => setShowRiskLayer((v) => !v)}
-            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-              showRiskLayer
-                ? "bg-red-500/20 text-red-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Layers className="h-3 w-3" />
-            <span>Risiko</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRadarLayer((v) => !v)}
-            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-              showRadarLayer
-                ? "bg-amber-500/20 text-amber-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Radar className="h-3 w-3" />
-            <span>Radar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPeersLayer((v) => !v)}
-            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-              showPeersLayer
-                ? "bg-emerald-500/20 text-emerald-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <MapPin className="h-3 w-3" />
-            <span>Rekan</span>
-          </button>
-
-          <div className="h-4 w-px bg-zinc-800" />
-
-          <div className="flex items-center gap-1">
-            <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
-            {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setBasemap(id)}
-                className={`min-h-[28px] cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                  basemap === id
-                    ? "bg-sky-500 font-semibold text-zinc-950"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {BASEMAPS[id].label}
-              </button>
-            ))}
-          </div>
-
-          <div className="h-4 w-px bg-zinc-800" />
-
-          <div className="flex items-center gap-1">
+        {/* Single-Row Scrollable Compact Toolbar */}
+        <div
+          ref={toolbarRef}
+          className="absolute inset-x-2.5 top-2.5 z-[400] flex justify-end"
+        >
+          <div className="thin-scroll flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-zinc-800 bg-[#0d1118] p-1">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                tapScale(e.currentTarget);
+                setShowRiskLayer((v) => !v);
+              }}
+              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                showRiskLayer
+                  ? "bg-red-500/20 text-red-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Layers className="h-3 w-3" />
+              <span>Risiko</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                tapScale(e.currentTarget);
+                setShowRadarLayer((v) => !v);
+              }}
+              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                showRadarLayer
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Radar className="h-3 w-3" />
+              <span>Radar</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                tapScale(e.currentTarget);
+                setShowPeersLayer((v) => !v);
+              }}
+              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                showPeersLayer
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <MapPin className="h-3 w-3" />
+              <span>Rekan</span>
+            </button>
+
+            <div className="h-4 w-px shrink-0 bg-zinc-800" />
+
+            {/* Compact Basemap Dropdown Trigger */}
+            <button
+              type="button"
+              onClick={(e) => {
+                tapScale(e.currentTarget);
+                setBasemapMenuOpen((v) => !v);
+              }}
+              className="inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-300"
+              title="Pilih gaya peta"
+            >
+              <Globe className="h-3 w-3" />
+              <span>{BASEMAPS[basemap].label}</span>
+              <ChevronDown className="h-3 w-3" />
+            </button>
+
+            <div className="h-4 w-px shrink-0 bg-zinc-800" />
+
+            <button
+              type="button"
+              onClick={(e) => {
+                tapScale(e.currentTarget);
                 setAutoRotate(false);
                 setIs3D((v) => !v);
               }}
-              className={`min-h-[28px] cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
+              className={`min-h-[30px] shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold ${
                 is3D
                   ? "bg-sky-500 text-zinc-950"
                   : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
@@ -700,36 +781,39 @@ export default function PetugasTrackerClient({
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                tapScale(e.currentTarget);
                 setAutoRotate(false);
                 setRotateTrigger({ delta: -35, seq: Date.now() });
               }}
-              className="min-h-[28px] cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              className="min-h-[30px] shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Putar Kiri"
             >
               <RotateCcw className="h-3 w-3" />
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                tapScale(e.currentTarget);
                 setAutoRotate(false);
                 setRotateTrigger({ delta: 35, seq: Date.now() });
               }}
-              className="min-h-[28px] cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              className="min-h-[30px] shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Putar Kanan"
             >
               <RotateCw className="h-3 w-3" />
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                tapScale(e.currentTarget);
                 setAutoRotate((prev) => {
                   const next = !prev;
                   if (next && !is3D) setIs3D(true);
                   return next;
                 });
               }}
-              className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
                 autoRotate
                   ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
                   : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
@@ -737,34 +821,74 @@ export default function PetugasTrackerClient({
               title="Putar otomatis 360°"
             >
               <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline">360°</span>
+              <span>360°</span>
             </button>
           </div>
         </div>
 
-        {/* Quick Map Actions (Bottom-Left above status panel) */}
-        <div className="absolute bottom-3 left-2.5 z-[400] flex items-center gap-1.5">
+        {/* Basemap Dropdown Menu */}
+        {basemapMenuOpen && (
+          <div
+            ref={basemapMenuRef}
+            className="absolute right-2.5 top-14 z-[420] w-40 rounded-xl border border-zinc-800 bg-[#0d1118] p-1.5"
+          >
+            {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={(e) => {
+                  tapScale(e.currentTarget);
+                  setBasemap(id);
+                  setBasemapMenuOpen(false);
+                }}
+                className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
+                  basemap === id
+                    ? "bg-sky-500 text-zinc-950"
+                    : "text-zinc-300 hover:bg-zinc-800"
+                }`}
+              >
+                <span>{BASEMAPS[id].label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Quick Map Actions - Positioned at bottom-10 so it NEVER overlaps MapLibre © OpenStreetMap attribution */}
+        <div
+          ref={quickBarRef}
+          className="absolute bottom-10 left-2.5 z-[400] flex items-center gap-1.5"
+        >
           <button
             type="button"
-            onClick={() => setFocusTrigger((n) => n + 1)}
+            onClick={(e) => {
+              tapScale(e.currentTarget);
+              setFocusTrigger((n) => n + 1);
+            }}
             disabled={latitude === null}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"
+            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"
           >
             <LocateFixed className="h-3.5 w-3.5 text-sky-400" />
             <span>Lokasi Saya</span>
           </button>
           <button
             type="button"
-            onClick={() => setJakartaTrigger((n) => n + 1)}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
+            onClick={(e) => {
+              tapScale(e.currentTarget);
+              setJakartaTrigger((n) => n + 1);
+            }}
+            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-2.5 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
+            title="Fokus DKI Jakarta"
           >
             <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
             <span className="hidden sm:inline">DKI Jakarta</span>
           </button>
           <button
             type="button"
-            onClick={() => setShowPeersDrawer((v) => !v)}
-            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+            onClick={(e) => {
+              tapScale(e.currentTarget);
+              setShowPeersDrawer((v) => !v);
+            }}
+            className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
               showPeersDrawer
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : "border-zinc-800 bg-[#0d1118] text-zinc-100 hover:bg-zinc-800"
@@ -777,7 +901,10 @@ export default function PetugasTrackerClient({
 
         {/* Compact Optional Peers Drawer */}
         {showPeersDrawer && (
-          <div className="absolute bottom-14 left-2.5 z-[420] w-[calc(100vw-1.25rem)] max-w-xs rounded-xl border border-zinc-800 bg-[#0d1118] p-3">
+          <div
+            ref={peersDrawerRef}
+            className="absolute bottom-22 left-2.5 z-[420] w-[calc(100vw-1.25rem)] max-w-xs rounded-xl border border-zinc-800 bg-[#0d1118] p-3"
+          >
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-zinc-200">
                 Rekan Aktif ({onlinePeers.length})
@@ -785,7 +912,7 @@ export default function PetugasTrackerClient({
               <button
                 type="button"
                 onClick={() => setShowPeersDrawer(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                 aria-label="Tutup daftar rekan"
               >
                 <X className="h-3.5 w-3.5" />
@@ -824,7 +951,7 @@ export default function PetugasTrackerClient({
                           });
                           setShowPeersDrawer(false);
                         }}
-                        className="rounded-lg border border-sky-500/40 bg-sky-500/15 p-2 text-sky-300 hover:bg-sky-500/25"
+                        className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/15 p-2 text-sky-300 hover:bg-sky-500/25"
                         title="Fokus ke rekan"
                       >
                         <Navigation className="h-3.5 w-3.5" />
@@ -860,8 +987,11 @@ export default function PetugasTrackerClient({
         />
       </main>
 
-      {/* Field-Ready Bottom Status & Action Bar */}
-      <footer className="border-t border-zinc-800 bg-[#0d1118] px-3 py-2.5 sm:px-5">
+      {/* Field-Ready Bottom Status & Action Bar with safe-area-inset-bottom */}
+      <footer
+        ref={footerRef}
+        className="border-t border-zinc-800 bg-[#0d1118] px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-5"
+      >
         {errorMsg && (
           <div className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
             {errorMsg}
@@ -908,7 +1038,8 @@ export default function PetugasTrackerClient({
           <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                tapScale(e.currentTarget);
                 if (isOnDuty) void stopTracking();
                 else void startTracking();
               }}
@@ -933,7 +1064,7 @@ export default function PetugasTrackerClient({
 
             <button
               type="button"
-              onClick={() => void handleLogout()}
+              onClick={(e) => void handleLogout(e.currentTarget)}
               disabled={loggingOut}
               className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50 sm:min-w-[110px]"
             >
