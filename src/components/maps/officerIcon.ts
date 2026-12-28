@@ -85,10 +85,18 @@ export function createRadarBeaconElement(
   return el;
 }
 
+export function interpolateAngle(fromDeg: number, toDeg: number, t: number): number {
+  const from = ((fromDeg % 360) + 360) % 360;
+  const to = ((toDeg % 360) + 360) % 360;
+  const diff = ((to - from + 540) % 360) - 180;
+  return ((from + diff * t) % 360 + 360) % 360;
+}
+
 export interface OfficerIconOptions {
   label: string;
   unitTim?: string;
   speedKmh?: number;
+  bearing?: number;
   isSelected?: boolean;
   isSelf?: boolean;
   isGpsLive?: boolean;
@@ -97,11 +105,13 @@ export interface OfficerIconOptions {
 export function buildAmbulanceMarkerHtml({
   label,
   speedKmh = 0,
+  bearing = 0,
   isSelected = false,
   isSelf = false,
   isGpsLive = true,
 }: OfficerIconOptions): string {
   const safeLabel = escapeHtml(label);
+  const safeBearing = Number.isFinite(bearing) ? ((bearing % 360) + 360) % 360 : 0;
   const isMoving = isGpsLive && speedKmh >= 2;
   const ringColor = !isGpsLive
     ? "#71717a"
@@ -131,9 +141,10 @@ export function buildAmbulanceMarkerHtml({
       <div style="position:relative;width:54px;height:32px;display:flex;align-items:center;justify-content:center;">
         ${isGpsLive ? `<span class="ambulance-beacon-pulse" style="position:absolute;width:34px;height:34px;border-radius:9999px;border:2px solid ${ringColor};background:${ringColor}28;"></span>` : ""}
         <img
+          data-ambulance-rotator="true"
           src="/images/ambulance-marker.png"
           alt="Ambulans PK3D"
-          style="position:relative;width:52px;height:29px;object-fit:contain;filter:${imgFilter};"
+          style="position:relative;width:52px;height:29px;object-fit:contain;filter:${imgFilter};transform:rotate(${safeBearing.toFixed(1)}deg);transform-origin:center center;"
         />
       </div>
       <div style="margin-top:2px;max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeBg};color:${isGpsLive ? "#f4f4f5" : "#d4d4d8"};font-size:10px;font-weight:700;line-height:1.25;padding:2px 6px;border-radius:6px;border:1px solid ${ringColor};box-shadow:0 2px 8px rgba(0,0,0,0.5);">

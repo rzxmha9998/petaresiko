@@ -174,11 +174,15 @@ export default function AdminDashboardClient({
 
     const channel = supabase
       .channel("admin-peta-resiko-live")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "lokasi_petugas" }, (payload) => {
+      .on("postgres_changes", { event: "*", schema: "public", table: "officer_live_positions" }, (payload) => {
+        if (payload.eventType === "DELETE") return;
         const loc = payload.new as LokasiPetugas;
         setOfficers((prev) =>
           prev.map((o) => (o.profile.id === loc.petugas_id ? { ...o, latestLocation: loc } : o))
         );
+      })
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "lokasi_petugas" }, (payload) => {
+        const loc = payload.new as LokasiPetugas;
         setRoutePoints((prev) => {
           if (routeOfficerId !== loc.petugas_id) return prev;
           return [...prev, loc];

@@ -15,6 +15,7 @@ import {
   createAmbulanceMarkerElement,
   getRadarZonePalette,
   getRiskZoneColor,
+  interpolateAngle,
   isOfficerGpsLive,
   isOfficerSessionActive,
 } from "./officerIcon";
@@ -119,8 +120,9 @@ export default function PetugasMiniMap({
       {
         marker: maplibregl.Marker;
         pos: [number, number];
+        bearing: number;
         animId: number | null;
-        lastHtml: string;
+        lastSig: string;
       }
     >
   >(new Map());
@@ -385,6 +387,7 @@ export default function PetugasMiniMap({
         label: string;
         unitTim: string;
         speedKmh: number;
+        bearing: number;
         isSelf: boolean;
         isGpsLive: boolean;
       }
@@ -403,12 +406,16 @@ export default function PetugasMiniMap({
         ) {
           continue;
         }
+        const bearing = Number.isFinite(latestLocation.bearing)
+          ? ((Number(latestLocation.bearing) % 360) + 360) % 360
+          : 0;
         desired.set(profile.id, {
           lat: latestLocation.latitude,
           lng: latestLocation.longitude,
           label: profile.nama_lengkap,
           unitTim: profile.unit_tim,
           speedKmh: latestLocation.kecepatan_kmh,
+          bearing,
           isSelf: false,
           isGpsLive: isOfficerGpsLive(latestLocation.updated_at, nowMs),
         });
@@ -422,6 +429,7 @@ export default function PetugasMiniMap({
         label: `${namaLengkap} (Anda)`,
         unitTim,
         speedKmh,
+        bearing: 0,
         isSelf: true,
         isGpsLive: true,
       });
@@ -436,7 +444,7 @@ export default function PetugasMiniMap({
     }
 
     for (const [id, info] of desired.entries()) {
-      const html = buildAmbulanceMarkerHtml(info);
+      const sig = `${info.label}|${Math.round(info.speedKmh)}|${info.isSelf ? 1 : 0}|${info.isGpsLive ? 1 : 0}`;
       const popupHtml = `
         <div style="font-size:12px;color:#18181b;">
           <div style="font-weight:700;">${info.label}</div>
@@ -456,30 +464,45 @@ export default function PetugasMiniMap({
         markersRef.current.set(id, {
           marker,
           pos: [info.lng, info.lat],
+          bearing: info.bearing,
           animId: null,
-          lastHtml: html,
+          lastSig: sig,
         });
       } else {
-        if (existing.lastHtml !== html) {
-          existing.marker.getElement().innerHTML = html;
-          existing.lastHtml = html;
+        if (existing.lastSig !== sig) {
+          existing.marker.getElement().innerHTML = buildAmbulanceMarkerHtml({
+            ...info,
+            bearing: existing.bearing,
+          });
+          existing.lastSig = sig;
         }
         existing.marker.getPopup()?.setHTML(popupHtml);
 
         const [startLng, startLat] = existing.pos;
+        const startBearing = existing.bearing;
+        const targetBearing = info.bearing;
         const dLng = info.lng - startLng;
         const dLat = info.lat - startLat;
-        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7) {
+        const dAngle = Math.abs(((targetBearing - startBearing + 540) % 360) - 180);
+
+        if (Math.abs(dLng) > 1e-7 || Math.abs(dLat) > 1e-7 || dAngle > 0.5) {
           if (existing.animId !== null) cancelAnimationFrame(existing.animId);
           const startTime = performance.now();
-          const duration = 650;
+          const duration = 1900;
           const step = (now: number) => {
             const t = Math.min(1, (now - startTime) / duration);
-            const eased = 1 - Math.pow(1 - t, 3);
-            const nextLng = startLng + dLng * eased;
-            const nextLat = startLat + dLat * eased;
+            const nextLng = startLng + dLng * t;
+            const nextLat = startLat + dLat * t;
+            const nextBearing = interpolateAngle(startBearing, targetBearing, t);
             existing.pos = [nextLng, nextLat];
+            existing.bearing = nextBearing;
             existing.marker.setLngLat([nextLng, nextLat]);
+            const rotator = existing.marker
+              .getElement()
+              .querySelector<HTMLElement>('[data-ambulance-rotator="true"]');
+            if (rotator) {
+              rotator.style.transform = `rotate(${nextBearing.toFixed(1)}deg)`;
+            }
             if (t < 1) {
               existing.animId = requestAnimationFrame(step);
             } else {

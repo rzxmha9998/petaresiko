@@ -12,11 +12,13 @@ export interface Profile {
 }
 
 export interface LokasiPetugas {
-  id: number;
+  id?: number;
   petugas_id: string;
   latitude: number;
   longitude: number;
   kecepatan_kmh: number;
+  bearing?: number;
+  accuracy?: number | null;
   updated_at: string;
 }
 

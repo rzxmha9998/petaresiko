@@ -48,8 +48,11 @@ const PetugasMiniMap = dynamic(() => import("@/components/maps/PetugasMiniMap"),
   ),
 });
 
-const MIN_SEND_INTERVAL_MS = 3000;
+const MIN_SEND_INTERVAL_MS = 2500;
 const MIN_MOVE_METERS = 5;
+const HISTORY_INSERT_MOVE_METERS = 25;
+const MAX_ACCURACY_METERS = 50;
+const HEARTBEAT_REFRESH_MS = 30000;
 
 type GpsStatus = "mencari" | "aktif" | "ditolak" | "error" | "tidak_didukung";
 
@@ -62,6 +65,19 @@ function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number):
     Math.sin(dLat / 2) ** 2 +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLon = toRad(lon2 - lon1);
+  const y = Math.sin(dLon) * Math.cos(phi2);
+  const x =
+    Math.cos(phi1) * Math.sin(phi2) -
+    Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
 interface PetugasTrackerClientProps {
@@ -109,7 +125,10 @@ export default function PetugasTrackerClient({
   const watchIdRef = useRef<number | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const lastSendTimeRef = useRef<number>(0);
+  const lastHeartbeatTimeRef = useRef<number>(0);
   const lastSentCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastHistoryCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const lastBearingRef = useRef<number>(0);
   const lastLocationRequestRef = useRef<string | null>(initialProfile.location_requested_at ?? null);
 
   const acquireWakeLock = useCallback(async () => {
@@ -134,22 +153,65 @@ export default function PetugasTrackerClient({
   }, []);
 
   const pushGpsPoint = useCallback(
-    async (lat: number, lng: number, speedMetersPerSec: number | null, force = false) => {
+    async (pos: GeolocationPosition, force = false) => {
+      const { latitude: lat, longitude: lng, speed, heading, accuracy } = pos.coords;
+
+      // Filter anti-jitter: tolak titik GPS jika akurasi > 50 meter
+      if (Number.isFinite(accuracy) && accuracy > MAX_ACCURACY_METERS) {
+        return;
+      }
+
       const now = Date.now();
       const prev = lastSentCoordsRef.current;
       const moved = prev ? distanceMeters(prev.lat, prev.lng, lat, lng) : Infinity;
 
-      if (!force && now - lastSendTimeRef.current < MIN_SEND_INTERVAL_MS && moved < MIN_MOVE_METERS) {
+      // Jika petugas diam (< 5m) dan bukan force, jangan kirim koordinat noise; cukup heartbeat ringan
+      if (!force && moved < MIN_MOVE_METERS) {
+        if (now - lastHeartbeatTimeRef.current >= HEARTBEAT_REFRESH_MS) {
+          lastHeartbeatTimeRef.current = now;
+          const hbIso = new Date().toISOString();
+          const supabase = supabaseRef.current;
+          await Promise.all([
+            supabase.from("profiles").update({ is_online: true, last_seen: hbIso }).eq("id", profile.id),
+            prev
+              ? supabase
+                  .from("officer_live_positions")
+                  .update({ updated_at: hbIso })
+                  .eq("petugas_id", profile.id)
+              : Promise.resolve(),
+          ]);
+          setLastSentAt(hbIso);
+        }
         return;
       }
 
+      if (!force && now - lastSendTimeRef.current < MIN_SEND_INTERVAL_MS) {
+        return;
+      }
+
+      let nextBearing = lastBearingRef.current;
+      if (
+        heading !== null &&
+        Number.isFinite(heading) &&
+        speed !== null &&
+        Number.isFinite(speed) &&
+        speed > 0.8
+      ) {
+        nextBearing = ((heading % 360) + 360) % 360;
+      } else if (prev && moved >= MIN_MOVE_METERS) {
+        nextBearing = calculateBearing(prev.lat, prev.lng, lat, lng);
+      }
+
       lastSendTimeRef.current = now;
+      lastHeartbeatTimeRef.current = now;
       lastSentCoordsRef.current = { lat, lng };
+      lastBearingRef.current = nextBearing;
 
       const kmh =
-        speedMetersPerSec !== null && Number.isFinite(speedMetersPerSec) && speedMetersPerSec >= 0
-          ? Number((speedMetersPerSec * 3.6).toFixed(1))
+        speed !== null && Number.isFinite(speed) && speed >= 0
+          ? Number((speed * 3.6).toFixed(1))
           : 0;
+      const cleanAccuracy = Number.isFinite(accuracy) ? Number(accuracy.toFixed(1)) : null;
 
       setLatitude(lat);
       setLongitude(lng);
@@ -158,21 +220,44 @@ export default function PetugasTrackerClient({
       const nowIso = new Date().toISOString();
       const supabase = supabaseRef.current;
 
-      const [{ error: locError }, { error: profError }] = await Promise.all([
-        supabase.from("lokasi_petugas").insert({
-          petugas_id: profile.id,
-          latitude: lat,
-          longitude: lng,
-          kecepatan_kmh: kmh,
-          updated_at: nowIso,
-        }),
-        supabase.from("profiles").update({ is_online: true, last_seen: nowIso }).eq("id", profile.id),
-      ]);
+      const lastHist = lastHistoryCoordsRef.current;
+      const histMoved = lastHist ? distanceMeters(lastHist.lat, lastHist.lng, lat, lng) : Infinity;
+      const shouldInsertHistory = histMoved >= HISTORY_INSERT_MOVE_METERS;
 
-      if (!locError && !profError) {
-        setLastSentAt(nowIso);
-        setErrorMsg(null);
+      const writes: PromiseLike<unknown>[] = [
+        supabase.from("officer_live_positions").upsert(
+          {
+            petugas_id: profile.id,
+            latitude: lat,
+            longitude: lng,
+            kecepatan_kmh: kmh,
+            bearing: Number(nextBearing.toFixed(1)),
+            accuracy: cleanAccuracy,
+            updated_at: nowIso,
+          },
+          { onConflict: "petugas_id" }
+        ),
+        supabase.from("profiles").update({ is_online: true, last_seen: nowIso }).eq("id", profile.id),
+      ];
+
+      if (shouldInsertHistory) {
+        lastHistoryCoordsRef.current = { lat, lng };
+        writes.push(
+          supabase.from("lokasi_petugas").insert({
+            petugas_id: profile.id,
+            latitude: lat,
+            longitude: lng,
+            kecepatan_kmh: kmh,
+            bearing: Number(nextBearing.toFixed(1)),
+            accuracy: cleanAccuracy,
+            updated_at: nowIso,
+          })
+        );
       }
+
+      await Promise.all(writes);
+      setLastSentAt(nowIso);
+      setErrorMsg(null);
     },
     [profile.id]
   );
@@ -193,7 +278,7 @@ export default function PetugasTrackerClient({
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setGpsStatus("aktif");
-        void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, true);
+        void pushGpsPoint(pos, true);
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -206,7 +291,7 @@ export default function PetugasTrackerClient({
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setGpsStatus("aktif");
-        void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed);
+        void pushGpsPoint(pos);
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
@@ -256,7 +341,7 @@ export default function PetugasTrackerClient({
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               setGpsStatus("aktif");
-              void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, true);
+              void pushGpsPoint(pos, true);
             },
             () => {},
             { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -273,7 +358,7 @@ export default function PetugasTrackerClient({
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             setGpsStatus("aktif");
-            void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed);
+            void pushGpsPoint(pos);
           },
           () => {},
           { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
@@ -305,7 +390,7 @@ export default function PetugasTrackerClient({
               navigator.geolocation.getCurrentPosition(
                 (pos) => {
                   setGpsStatus("aktif");
-                  void pushGpsPoint(pos.coords.latitude, pos.coords.longitude, pos.coords.speed, true);
+                  void pushGpsPoint(pos, true);
                 },
                 () => {},
                 { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -326,7 +411,8 @@ export default function PetugasTrackerClient({
           return next;
         });
       })
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "lokasi_petugas" }, (payload) => {
+      .on("postgres_changes", { event: "*", schema: "public", table: "officer_live_positions" }, (payload) => {
+        if (payload.eventType === "DELETE") return;
         const loc = payload.new as LokasiPetugas;
         if (loc.petugas_id === profile.id) return;
         setPeers((prev) => {
