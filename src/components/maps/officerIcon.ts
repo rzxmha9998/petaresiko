@@ -1,6 +1,7 @@
 import type { RiskLevel } from "@/types/database";
 
 export const GPS_LIVE_THRESHOLD_MS = 3 * 60 * 1000;
+export const SESSION_STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000;
 
 export function isOfficerGpsLive(
   updatedAt?: string | null,
@@ -10,6 +11,23 @@ export function isOfficerGpsLive(
   const ts = Date.parse(updatedAt);
   if (Number.isNaN(ts)) return false;
   return nowMs - ts <= GPS_LIVE_THRESHOLD_MS;
+}
+
+export function isOfficerSessionActive(
+  isOnline: boolean,
+  lastSeen?: string | null,
+  gpsUpdatedAt?: string | null,
+  nowMs = Date.now()
+): boolean {
+  if (!isOnline) return false;
+  const lastSeenTs = lastSeen ? Date.parse(lastSeen) : NaN;
+  const gpsTs = gpsUpdatedAt ? Date.parse(gpsUpdatedAt) : NaN;
+  const latestTs = Math.max(
+    Number.isNaN(lastSeenTs) ? 0 : lastSeenTs,
+    Number.isNaN(gpsTs) ? 0 : gpsTs
+  );
+  if (latestTs <= 0) return false;
+  return nowMs - latestTs <= SESSION_STALE_THRESHOLD_MS;
 }
 
 export function escapeHtml(str: string): string {

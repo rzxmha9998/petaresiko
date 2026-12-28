@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
+import { isOfficerSessionActive } from "@/components/maps/officerIcon";
 import type { PeerFocusTarget } from "@/components/maps/PetugasMiniMap";
 import TmaLivePanel from "@/components/tma/TmaLivePanel";
 import { createClient } from "@/lib/supabase/client";
@@ -371,7 +372,9 @@ export default function PetugasTrackerClient({
     }
   };
 
-  const onlinePeers = peers.filter((p) => p.profile.is_online);
+  const onlinePeers = peers.filter(({ profile: p, latestLocation }) =>
+    isOfficerSessionActive(p.is_online, p.last_seen, latestLocation?.updated_at)
+  );
 
   return (
     <div className="flex h-dvh flex-col bg-[#090b0f] text-zinc-100">

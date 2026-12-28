@@ -32,7 +32,7 @@ import {
 import BrandLogo from "@/components/common/BrandLogo";
 import type { DraftRadarState, MapFlyTarget } from "@/components/maps/AdminRiskMap";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
-import { isOfficerGpsLive } from "@/components/maps/officerIcon";
+import { isOfficerGpsLive, isOfficerSessionActive } from "@/components/maps/officerIcon";
 import TmaLivePanel from "@/components/tma/TmaLivePanel";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
 import { createClient } from "@/lib/supabase/client";
@@ -233,8 +233,10 @@ export default function AdminDashboardClient({
 
   const onlineOfficers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return officers.filter(({ profile }) => {
-      if (!profile.is_online) return false;
+    return officers.filter(({ profile, latestLocation }) => {
+      if (!isOfficerSessionActive(profile.is_online, profile.last_seen, latestLocation?.updated_at, nowMs)) {
+        return false;
+      }
       const matchUnit = unitFilter === "ALL" || profile.unit_tim === unitFilter;
       const matchSearch =
         !q ||
@@ -242,11 +244,14 @@ export default function AdminDashboardClient({
         profile.unit_tim.toLowerCase().includes(q);
       return matchUnit && matchSearch;
     });
-  }, [officers, searchQuery, unitFilter]);
+  }, [officers, searchQuery, unitFilter, nowMs]);
 
   const totalOnlineCount = useMemo(
-    () => officers.filter((o) => o.profile.is_online).length,
-    [officers]
+    () =>
+      officers.filter(({ profile, latestLocation }) =>
+        isOfficerSessionActive(profile.is_online, profile.last_seen, latestLocation?.updated_at, nowMs)
+      ).length,
+    [officers, nowMs]
   );
 
   const handleFocusOfficer = (officer: OfficerTrackingState) => {

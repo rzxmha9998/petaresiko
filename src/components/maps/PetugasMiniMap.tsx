@@ -17,6 +17,7 @@ import {
   getRadarZonePalette,
   getRiskZoneColor,
   isOfficerGpsLive,
+  isOfficerSessionActive,
 } from "./officerIcon";
 import {
   createHollowCircleGeoJsonPositions,
@@ -124,6 +125,8 @@ export default function PetugasMiniMap({
 
   const [styleRevision, setStyleRevision] = useState(0);
   const [is3D, setIs3D] = useState(true);
+  const is3DRef = useRef(is3D);
+  is3DRef.current = is3D;
   const [autoRotate, setAutoRotate] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -373,7 +376,17 @@ export default function PetugasMiniMap({
 
     if (showPeersLayer) {
       for (const { profile, latestLocation } of peers) {
-        if (!profile.is_online || !latestLocation) continue;
+        if (
+          !isOfficerSessionActive(
+            profile.is_online,
+            profile.last_seen,
+            latestLocation?.updated_at,
+            nowMs
+          ) ||
+          !latestLocation
+        ) {
+          continue;
+        }
         desired.set(profile.id, {
           lat: latestLocation.latitude,
           lng: latestLocation.longitude,
@@ -489,22 +502,22 @@ export default function PetugasMiniMap({
       mapRef.current?.flyTo({
         center: [106.8037135, -6.217247],
         zoom: 14.2,
-        pitch: is3D ? 58 : 0,
+        pitch: is3DRef.current ? 58 : 0,
         duration: 750,
       });
     }
-  }, [jakartaTrigger, is3D]);
+  }, [jakartaTrigger]);
 
   useEffect(() => {
     if (peerFocusTarget) {
       mapRef.current?.flyTo({
         center: [peerFocusTarget.lng, peerFocusTarget.lat],
         zoom: 15.5,
-        pitch: is3D ? 58 : 0,
+        pitch: is3DRef.current ? 58 : 0,
         duration: 750,
       });
     }
-  }, [peerFocusTarget, is3D]);
+  }, [peerFocusTarget]);
 
   useEffect(() => {
     if (!autoRotate) return;
@@ -515,7 +528,7 @@ export default function PetugasMiniMap({
       last = now;
       const map = mapRef.current;
       if (map) {
-        map.setBearing((map.getBearing() + dt * 0.018) % 360);
+        map.setBearing((map.getBearing() + dt * 0.025) % 360);
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -525,37 +538,79 @@ export default function PetugasMiniMap({
 
   const toggle3D = () => {
     const next = !is3D;
+    setAutoRotate(false);
     setIs3D(next);
-    mapRef.current?.easeTo({ pitch: next ? 58 : 0, duration: 500 });
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.getLayer("building-3d")) {
+      map.setLayoutProperty("building-3d", "visibility", next ? "visible" : "none");
+    }
+    map.stop();
+    if (next) {
+      map.easeTo({
+        pitch: 58,
+        zoom: Math.max(map.getZoom(), 14.5),
+        duration: 500,
+      });
+    } else {
+      map.easeTo({
+        pitch: 0,
+        bearing: 0,
+        duration: 450,
+      });
+    }
   };
 
   const rotateBy = (delta: number) => {
     setAutoRotate(false);
     const map = mapRef.current;
     if (!map) return;
+    map.stop();
     map.easeTo({ bearing: map.getBearing() + delta, duration: 350 });
+  };
+
+  const toggleAutoRotate = () => {
+    const map = mapRef.current;
+    const next = !autoRotate;
+    if (next && map) {
+      map.stop();
+      if (map.getPitch() < 25) {
+        setIs3D(true);
+        if (map.getLayer("building-3d")) {
+          map.setLayoutProperty("building-3d", "visibility", "visible");
+        }
+        map.setPitch(55);
+      }
+    }
+    setAutoRotate(next);
   };
 
   return (
     <div className="relative h-full w-full">
       <div ref={containerRef} className="h-full w-full" />
 
-      <div className="panel-enter absolute bottom-3 left-2.5 z-[400] flex items-center gap-1 rounded-xl border border-zinc-700/70 bg-zinc-950/85 p-1 shadow-2xl backdrop-blur-md">
+      <div
+        onMouseDown={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        className="panel-enter absolute bottom-3 left-2.5 z-[600] flex items-center gap-1 rounded-xl border border-zinc-700/70 bg-zinc-950/90 p-1 shadow-2xl backdrop-blur-md"
+      >
         <button
           type="button"
           onClick={toggle3D}
-          className={`btn-tactile rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+          className={`btn-tactile cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold ${
             is3D
               ? "bg-sky-500 text-zinc-950 shadow-sm"
               : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
           }`}
+          title="Ubah tampilan 3D / 2D"
         >
           {is3D ? "3D" : "2D"}
         </button>
         <button
           type="button"
           onClick={() => rotateBy(-35)}
-          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
+          className="btn-tactile cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kiri"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -563,19 +618,20 @@ export default function PetugasMiniMap({
         <button
           type="button"
           onClick={() => rotateBy(35)}
-          className="btn-tactile rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
+          className="btn-tactile cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
           title="Putar Kanan"
         >
           <RotateCw className="h-3.5 w-3.5" />
         </button>
         <button
           type="button"
-          onClick={() => setAutoRotate((v) => !v)}
-          className={`btn-tactile inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+          onClick={toggleAutoRotate}
+          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
             autoRotate
               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
               : "text-zinc-300 hover:bg-zinc-800"
           }`}
+          title="Putar otomatis 360°"
         >
           <Compass className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
           <span className="hidden sm:inline">Putar 360°</span>
