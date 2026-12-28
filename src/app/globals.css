@@ -44,10 +44,9 @@ body {
 }
 
 .maplibregl-ctrl-attrib.maplibregl-compact {
-  background: rgba(9, 11, 15, 0.72) !important;
+  background: rgba(9, 11, 15, 0.88) !important;
   color: #a1a1aa !important;
   border: 1px solid rgba(63, 63, 70, 0.5);
-  backdrop-filter: blur(6px);
 }
 
 .maplibregl-ctrl-attrib a {

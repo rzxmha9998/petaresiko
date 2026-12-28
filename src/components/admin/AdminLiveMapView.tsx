@@ -400,7 +400,7 @@ export default function AdminLiveMapView() {
 
       {/* Collapsible Floating Control Drawer */}
       {drawerOpen && (
-        <aside className="panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118]/95 shadow-2xl">
+        <aside className="panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"

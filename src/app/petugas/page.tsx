@@ -6,7 +6,6 @@ import type {
   LokasiPetugas,
   OfficerTrackingState,
   Profile,
-  TmaBanjir,
   ZonaRisiko,
 } from "@/types/database";
 
@@ -43,7 +42,6 @@ export default async function PetugasPage() {
 
   const [
     { data: radarZones },
-    { data: tmaList },
     { data: peerProfiles },
     { data: recentLocations },
   ] = await Promise.all([
@@ -51,10 +49,6 @@ export default async function PetugasPage() {
       .from("zona_risiko")
       .select("*")
       .order("created_at", { ascending: false }),
-    supabase
-      .from("tma_banjir")
-      .select("*")
-      .order("pintu_air", { ascending: true }),
     supabase
       .from("profiles")
       .select("*")
@@ -83,7 +77,6 @@ export default async function PetugasPage() {
     <PetugasTrackerClient
       initialProfile={profile as Profile}
       initialRadarZones={(radarZones ?? []) as ZonaRisiko[]}
-      initialTmaList={(tmaList ?? []) as TmaBanjir[]}
       initialPeers={initialPeers}
     />
   );

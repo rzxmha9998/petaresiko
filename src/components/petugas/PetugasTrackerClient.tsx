@@ -3,8 +3,9 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
 import {
-  Activity,
   Compass,
   Crosshair,
   Gauge,
@@ -16,34 +17,35 @@ import {
   Navigation,
   Play,
   Radar,
-  Radio,
   RotateCcw,
   RotateCw,
   Square,
   Users,
-  Waves,
   Wifi,
   WifiOff,
+  X,
 } from "lucide-react";
 import BrandLogo from "@/components/common/BrandLogo";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
 import { isOfficerSessionActive } from "@/components/maps/officerIcon";
 import type { PeerFocusTarget } from "@/components/maps/PetugasMiniMap";
-import TmaLivePanel from "@/components/tma/TmaLivePanel";
 import { createClient } from "@/lib/supabase/client";
 import type {
   LokasiPetugas,
   OfficerTrackingState,
   Profile,
-  TmaBanjir,
   ZonaRisiko,
 } from "@/types/database";
+
+const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>(
+  "BackgroundGeolocation"
+);
 
 const PetugasMiniMap = dynamic(() => import("@/components/maps/PetugasMiniMap"), {
   ssr: false,
   loading: () => (
-    <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-xs text-zinc-400">
-      Memuat Peta Resiko Banjir DKI Jakarta...
+    <div className="flex h-full w-full items-center justify-center bg-[#090b0f] text-xs text-zinc-400">
+      Memuat Peta Live PK3D DKI Jakarta...
     </div>
   ),
 });
@@ -54,7 +56,15 @@ const HISTORY_INSERT_MOVE_METERS = 25;
 const MAX_ACCURACY_METERS = 50;
 const HEARTBEAT_REFRESH_MS = 30000;
 
-type GpsStatus = "mencari" | "aktif" | "ditolak" | "error" | "tidak_didukung";
+type GpsStatus = "mencari" | "aktif" | "berhenti" | "ditolak" | "error" | "tidak_didukung";
+
+interface NormalizedGpsSample {
+  latitude: number;
+  longitude: number;
+  accuracy: number;
+  speed: number | null;
+  heading: number | null;
+}
 
 function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371000;
@@ -83,14 +93,12 @@ function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number
 interface PetugasTrackerClientProps {
   initialProfile: Profile;
   initialRadarZones: ZonaRisiko[];
-  initialTmaList: TmaBanjir[];
   initialPeers: OfficerTrackingState[];
 }
 
 export default function PetugasTrackerClient({
   initialProfile,
   initialRadarZones,
-  initialTmaList,
   initialPeers,
 }: PetugasTrackerClientProps) {
   const router = useRouter();
@@ -98,31 +106,33 @@ export default function PetugasTrackerClient({
 
   const [profile, setProfile] = useState<Profile>(initialProfile);
   const [isOnDuty, setIsOnDuty] = useState<boolean>(initialProfile.is_online);
+  const [isNativeApp, setIsNativeApp] = useState<boolean>(false);
   const [gpsStatus, setGpsStatus] = useState<GpsStatus>("mencari");
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
   const [speedKmh, setSpeedKmh] = useState<number>(0);
+  const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
   const [lastSentAt, setLastSentAt] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [peers, setPeers] = useState<OfficerTrackingState[]>(initialPeers);
   const [radarZones, setRadarZones] = useState<ZonaRisiko[]>(initialRadarZones);
-  const [tmaList, setTmaList] = useState<TmaBanjir[]>(initialTmaList);
 
   const [basemap, setBasemap] = useState<BasemapId>("dark");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showPeersLayer, setShowPeersLayer] = useState(true);
+  const [showPeersDrawer, setShowPeersDrawer] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [rotateTrigger, setRotateTrigger] = useState<{ delta: number; seq: number } | null>(null);
   const [focusTrigger, setFocusTrigger] = useState(0);
   const [jakartaTrigger, setJakartaTrigger] = useState(0);
   const [peerFocusTarget, setPeerFocusTarget] = useState<PeerFocusTarget | null>(null);
-  const [activeTab, setActiveTab] = useState<"status" | "peers" | "tma">("status");
   const [loggingOut, setLoggingOut] = useState(false);
 
   const watchIdRef = useRef<number | null>(null);
+  const bgWatcherIdRef = useRef<string | null>(null);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   const lastSendTimeRef = useRef<number>(0);
   const lastHeartbeatTimeRef = useRef<number>(0);
@@ -153,8 +163,12 @@ export default function PetugasTrackerClient({
   }, []);
 
   const pushGpsPoint = useCallback(
-    async (pos: GeolocationPosition, force = false) => {
-      const { latitude: lat, longitude: lng, speed, heading, accuracy } = pos.coords;
+    async (sample: NormalizedGpsSample, force = false) => {
+      const { latitude: lat, longitude: lng, speed, heading, accuracy } = sample;
+
+      if (Number.isFinite(accuracy)) {
+        setAccuracyMeters(Math.round(accuracy));
+      }
 
       // Filter anti-jitter: tolak titik GPS jika akurasi > 50 meter
       if (Number.isFinite(accuracy) && accuracy > MAX_ACCURACY_METERS) {
@@ -165,7 +179,7 @@ export default function PetugasTrackerClient({
       const prev = lastSentCoordsRef.current;
       const moved = prev ? distanceMeters(prev.lat, prev.lng, lat, lng) : Infinity;
 
-      // Jika petugas diam (< 5m) dan bukan force, jangan kirim koordinat noise; cukup heartbeat ringan
+      // Jika petugas diam (< 5m) dan bukan force, kirim heartbeat ringan untuk menjaga status online
       if (!force && moved < MIN_MOVE_METERS) {
         if (now - lastHeartbeatTimeRef.current >= HEARTBEAT_REFRESH_MS) {
           lastHeartbeatTimeRef.current = now;
@@ -262,36 +276,113 @@ export default function PetugasTrackerClient({
     [profile.id]
   );
 
-  const startTracking = useCallback(() => {
+  const clearAllWatchers = useCallback(async () => {
+    if (watchIdRef.current !== null && typeof navigator !== "undefined") {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (bgWatcherIdRef.current !== null) {
+      const id = bgWatcherIdRef.current;
+      bgWatcherIdRef.current = null;
+      try {
+        await BackgroundGeolocation.removeWatcher({ id });
+      } catch {
+        // Abaikan jika watcher sudah dilepas oleh OS
+      }
+    }
+  }, []);
+
+  const startTracking = useCallback(async () => {
+    setErrorMsg(null);
+    setGpsStatus("mencari");
+    setIsOnDuty(true);
+
+    const native = Capacitor.isNativePlatform();
+    setIsNativeApp(native);
+
+    await clearAllWatchers();
+
+    if (native) {
+      try {
+        const watcherId = await BackgroundGeolocation.addWatcher(
+          {
+            backgroundTitle: "Peta Risiko PK3D — Pelacakan Aktif",
+            backgroundMessage: "Mengirim lokasi petugas ke pusat komando",
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 0,
+          },
+          (location, error) => {
+            if (error) {
+              if (error.code === "NOT_AUTHORIZED") {
+                setGpsStatus("ditolak");
+                setErrorMsg(
+                  "Izin lokasi ditolak. Aktifkan izin lokasi 'Selalu Izinkan' di pengaturan Android."
+                );
+              } else {
+                setGpsStatus("error");
+                setErrorMsg(`Gagal membaca GPS: ${error.message}`);
+              }
+              return;
+            }
+            if (!location) return;
+            setGpsStatus("aktif");
+            void pushGpsPoint({
+              latitude: location.latitude,
+              longitude: location.longitude,
+              accuracy: location.accuracy,
+              speed: location.speed,
+              heading: location.bearing,
+            });
+          }
+        );
+        bgWatcherIdRef.current = watcherId;
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Gagal memulai layanan lokasi Android";
+        setGpsStatus("error");
+        setErrorMsg(msg);
+        return;
+      }
+    }
+
+    // Fallback Browser Web: gunakan navigator.geolocation + Screen Wake Lock
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setGpsStatus("tidak_didukung");
       setErrorMsg("Perangkat/browser tidak mendukung GPS Geolocation.");
       return;
     }
 
-    setErrorMsg(null);
-    setGpsStatus("mencari");
-    setIsOnDuty(true);
     void acquireWakeLock();
 
-    // Langsung ambil koordinat awal saat login tanpa perlu klik tombol
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setGpsStatus("aktif");
-        void pushGpsPoint(pos, true);
+        void pushGpsPoint(
+          {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            speed: pos.coords.speed,
+            heading: pos.coords.heading,
+          },
+          true
+        );
       },
       () => {},
       { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
     );
 
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-    }
-
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setGpsStatus("aktif");
-        void pushGpsPoint(pos);
+        void pushGpsPoint({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          speed: pos.coords.speed,
+          heading: pos.coords.heading,
+        });
       },
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
@@ -304,35 +395,30 @@ export default function PetugasTrackerClient({
       },
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
     );
-  }, [acquireWakeLock, pushGpsPoint]);
+  }, [acquireWakeLock, clearAllWatchers, pushGpsPoint]);
 
   const stopTracking = useCallback(async () => {
-    if (watchIdRef.current !== null && typeof navigator !== "undefined") {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+    await clearAllWatchers();
     await releaseWakeLock();
     setIsOnDuty(false);
+    setGpsStatus("berhenti");
     await supabaseRef.current
       .from("profiles")
       .update({ is_online: false, last_seen: new Date().toISOString() })
       .eq("id", profile.id);
-  }, [profile.id, releaseWakeLock]);
+  }, [clearAllWatchers, profile.id, releaseWakeLock]);
 
   useEffect(() => {
-    startTracking();
+    void startTracking();
     return () => {
-      if (watchIdRef.current !== null && typeof navigator !== "undefined") {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
+      void clearAllWatchers();
       void releaseWakeLock();
     };
-  }, [releaseWakeLock, startTracking]);
+  }, [clearAllWatchers, releaseWakeLock, startTracking]);
 
-  // Heartbeat GPS tiap 8 detik + recovery saat layar kembali menyala (visibilitychange)
+  // Web-only: Heartbeat GPS tiap 8 detik + recovery saat layar kembali menyala
   useEffect(() => {
-    if (!isOnDuty) return;
+    if (!isOnDuty || isNativeApp) return;
 
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
@@ -341,7 +427,16 @@ export default function PetugasTrackerClient({
           navigator.geolocation.getCurrentPosition(
             (pos) => {
               setGpsStatus("aktif");
-              void pushGpsPoint(pos, true);
+              void pushGpsPoint(
+                {
+                  latitude: pos.coords.latitude,
+                  longitude: pos.coords.longitude,
+                  accuracy: pos.coords.accuracy,
+                  speed: pos.coords.speed,
+                  heading: pos.coords.heading,
+                },
+                true
+              );
             },
             () => {},
             { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -358,7 +453,13 @@ export default function PetugasTrackerClient({
         navigator.geolocation.getCurrentPosition(
           (pos) => {
             setGpsStatus("aktif");
-            void pushGpsPoint(pos);
+            void pushGpsPoint({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy: pos.coords.accuracy,
+              speed: pos.coords.speed,
+              heading: pos.coords.heading,
+            });
           },
           () => {},
           { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
@@ -371,7 +472,7 @@ export default function PetugasTrackerClient({
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [acquireWakeLock, isOnDuty, pushGpsPoint]);
+  }, [acquireWakeLock, isNativeApp, isOnDuty, pushGpsPoint]);
 
   useEffect(() => {
     const supabase = supabaseRef.current;
@@ -384,13 +485,25 @@ export default function PetugasTrackerClient({
         (payload) => {
           const updated = payload.new as Profile;
           setProfile(updated);
-          if (updated.location_requested_at && updated.location_requested_at !== lastLocationRequestRef.current) {
+          if (
+            updated.location_requested_at &&
+            updated.location_requested_at !== lastLocationRequestRef.current
+          ) {
             lastLocationRequestRef.current = updated.location_requested_at;
             if (typeof navigator !== "undefined" && "geolocation" in navigator) {
               navigator.geolocation.getCurrentPosition(
                 (pos) => {
                   setGpsStatus("aktif");
-                  void pushGpsPoint(pos, true);
+                  void pushGpsPoint(
+                    {
+                      latitude: pos.coords.latitude,
+                      longitude: pos.coords.longitude,
+                      accuracy: pos.coords.accuracy,
+                      speed: pos.coords.speed,
+                      heading: pos.coords.heading,
+                    },
+                    true
+                  );
                 },
                 () => {},
                 { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
@@ -434,17 +547,6 @@ export default function PetugasTrackerClient({
           setRadarZones((prev) => prev.filter((x) => x.id !== oldRow.id));
         }
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "tma_banjir" }, (payload) => {
-        if (payload.eventType === "INSERT") {
-          setTmaList((prev) => [...prev, payload.new as TmaBanjir]);
-        } else if (payload.eventType === "UPDATE") {
-          const t = payload.new as TmaBanjir;
-          setTmaList((prev) => prev.map((x) => (x.id === t.id ? t : x)));
-        } else if (payload.eventType === "DELETE") {
-          const oldRow = payload.old as { id: string };
-          setTmaList((prev) => prev.filter((x) => x.id !== oldRow.id));
-        }
-      })
       .subscribe();
 
     return () => {
@@ -468,220 +570,379 @@ export default function PetugasTrackerClient({
     isOfficerSessionActive(p.is_online, p.last_seen, latestLocation?.updated_at)
   );
 
+  const statusLabel = !isOnDuty
+    ? "Berhenti"
+    : gpsStatus === "aktif"
+    ? "Aktif"
+    : gpsStatus === "ditolak"
+    ? "Izin Ditolak"
+    : gpsStatus === "error"
+    ? "Error GPS"
+    : "Mencari GPS";
+
+  const statusBadgeClass = !isOnDuty
+    ? "border-zinc-700 bg-zinc-800 text-zinc-300"
+    : gpsStatus === "aktif"
+    ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+    : gpsStatus === "ditolak" || gpsStatus === "error"
+    ? "border-red-500/40 bg-red-500/15 text-red-300"
+    : "border-amber-500/40 bg-amber-500/15 text-amber-300";
+
   return (
     <div className="flex h-dvh flex-col bg-[#090b0f] text-zinc-100">
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-950/95 px-3 py-2.5 backdrop-blur-md sm:px-5">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Compact Tactical Header (No blur / glassmorphism) */}
+      <header className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d1118] px-3 py-2 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
           <BrandLogo size="sm" />
-          <div className="hidden h-6 w-px bg-zinc-800 md:block" />
-          <div className="hidden md:block truncate">
-            <div className="truncate text-xs font-semibold text-zinc-100">{profile.nama_lengkap}</div>
-            <div className="text-[11px] text-zinc-400">Unit {profile.unit_tim}</div>
+          <div className="h-5 w-px bg-zinc-800" />
+          <div className="min-w-0">
+            <div className="truncate text-xs font-semibold text-zinc-100">
+              {profile.nama_lengkap}
+            </div>
+            <div className="truncate text-[11px] text-zinc-400">
+              Unit {profile.unit_tim}
+            </div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${isOnDuty && gpsStatus === "aktif" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : isOnDuty ? "border-amber-500/40 bg-amber-500/15 text-amber-300" : "border-zinc-700 bg-zinc-800 text-zinc-400"}`}>
-            {isOnDuty ? <Wifi className="h-3 w-3 animate-pulse" /> : <WifiOff className="h-3 w-3" />}
-            <span className="hidden sm:inline">{isOnDuty ? (gpsStatus === "aktif" ? "GPS Aktif" : "Mencari GPS...") : "Offline"}</span>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${statusBadgeClass}`}
+          >
+            {isOnDuty ? (
+              <Wifi className="h-3.5 w-3.5" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" />
+            )}
+            <span>{statusLabel}</span>
           </span>
-          <button
-            type="button"
-            onClick={() => { if (isOnDuty) void stopTracking(); else startTracking(); }}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${isOnDuty ? "border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25" : "bg-emerald-500 text-zinc-950 hover:bg-emerald-400"}`}
-          >
-            {isOnDuty ? <><Square className="h-3.5 w-3.5" />Stop</> : <><Play className="h-3.5 w-3.5" />Mulai</>}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            disabled={loggingOut}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs font-semibold text-red-300 transition hover:bg-red-500/20 disabled:opacity-50 sm:px-3"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">{loggingOut ? "Keluar..." : "Logout"}</span>
-          </button>
         </div>
       </header>
 
-      {/* Main Content: Peta di atas pada mobile (order-1), di kanan pada desktop (lg:order-2) */}
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="relative order-1 h-[46vh] min-h-[280px] w-full shrink-0 border-b border-zinc-800/90 lg:order-2 lg:h-full lg:flex-1 lg:border-b-0">
-          <div className="absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-3.5rem)] flex-wrap items-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-950/90 p-1.5 shadow-xl backdrop-blur-md">
-            <button type="button" onClick={() => setShowRiskLayer((v) => !v)} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showRiskLayer ? "bg-red-500/20 text-red-300" : "text-zinc-400 hover:text-zinc-200"}`}>
-              <Layers className="h-3 w-3" />Risiko
-            </button>
-            <button type="button" onClick={() => setShowRadarLayer((v) => !v)} className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showRadarLayer ? "bg-amber-500/20 text-amber-300" : "text-zinc-400 hover:text-zinc-200"}`}>
-              <Radar className="h-3 w-3" />Radar
-            </button>
-            <button type="button" onClick={() => setShowPeersLayer((v) => !v)} className={`btn-tactile inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${showPeersLayer ? "bg-emerald-500/20 text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}>
-              <MapPin className="h-3 w-3" />Rekan
-            </button>
-            <div className="h-4 w-px bg-zinc-800" />
-            <div className="flex items-center gap-1">
-              <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
-              {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-                <button key={id} type="button" onClick={() => setBasemap(id)} className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${basemap === id ? "bg-sky-500 text-zinc-950 font-semibold shadow-sm" : "text-zinc-400 hover:text-zinc-200"}`}>
-                  {BASEMAPS[id].label}
-                </button>
-              ))}
-            </div>
-            <div className="h-4 w-px bg-zinc-800" />
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoRotate(false);
-                  setIs3D((v) => !v);
-                }}
-                className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                  is3D
-                    ? "bg-sky-500 text-zinc-950 shadow-sm"
-                    : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-                }`}
-                title="Ubah tampilan 3D / 2D"
-              >
-                {is3D ? "3D" : "2D"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoRotate(false);
-                  setRotateTrigger({ delta: -35, seq: Date.now() });
-                }}
-                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                title="Putar Kiri"
-              >
-                <RotateCcw className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoRotate(false);
-                  setRotateTrigger({ delta: 35, seq: Date.now() });
-                }}
-                className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                title="Putar Kanan"
-              >
-                <RotateCw className="h-3 w-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoRotate((prev) => {
-                    const next = !prev;
-                    if (next && !is3D) setIs3D(true);
-                    return next;
-                  });
-                }}
-                className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                  autoRotate
-                    ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-                    : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                }`}
-                title="Putar otomatis 360°"
-              >
-                <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
-                <span className="hidden sm:inline">360°</span>
-              </button>
-            </div>
-          </div>
-          <PetugasMiniMap
-            latitude={latitude}
-            longitude={longitude}
-            speedKmh={speedKmh}
-            namaLengkap={profile.nama_lengkap}
-            unitTim={profile.unit_tim}
-            isOnDuty={isOnDuty}
-            showRiskLayer={showRiskLayer}
-            showRadarLayer={showRadarLayer}
-            showPeersLayer={showPeersLayer}
-            radarZones={radarZones}
-            peers={peers}
-            basemap={basemap}
-            focusTrigger={focusTrigger}
-            jakartaTrigger={jakartaTrigger}
-            peerFocusTarget={peerFocusTarget}
-            is3D={is3D}
-            autoRotate={autoRotate}
-            rotateTrigger={rotateTrigger}
-            onAutoRotateChange={setAutoRotate}
-          />
-        </main>
+      {/* Dominant Map Viewport */}
+      <main className="relative min-h-0 flex-1 bg-[#090b0f]">
+        {/* Lightweight Solid Floating Toolbar (No backdrop-blur, no heavy shadows) */}
+        <div className="absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-800 bg-[#0d1118] p-1">
+          <button
+            type="button"
+            onClick={() => setShowRiskLayer((v) => !v)}
+            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              showRiskLayer
+                ? "bg-red-500/20 text-red-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Layers className="h-3 w-3" />
+            <span>Risiko</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRadarLayer((v) => !v)}
+            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              showRadarLayer
+                ? "bg-amber-500/20 text-amber-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Radar className="h-3 w-3" />
+            <span>Radar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPeersLayer((v) => !v)}
+            className={`inline-flex min-h-[30px] items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              showPeersLayer
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <MapPin className="h-3 w-3" />
+            <span>Rekan</span>
+          </button>
 
-        <aside className="order-2 flex min-h-0 w-full flex-1 flex-col bg-zinc-950/90 lg:order-1 lg:w-80 lg:flex-none lg:border-r lg:border-zinc-800/90">
-          <div role="tablist" aria-label="Menu Petugas" className="grid grid-cols-3 gap-1.5 border-b border-zinc-800/90 p-2.5">
-            <button type="button" role="tab" aria-selected={activeTab === "status"} onClick={() => setActiveTab("status")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "status" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
-              <Activity className="h-3.5 w-3.5" />Status
+          <div className="h-4 w-px bg-zinc-800" />
+
+          <div className="flex items-center gap-1">
+            <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
+            {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBasemap(id)}
+                className={`min-h-[28px] cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  basemap === id
+                    ? "bg-sky-500 font-semibold text-zinc-950"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {BASEMAPS[id].label}
+              </button>
+            ))}
+          </div>
+
+          <div className="h-4 w-px bg-zinc-800" />
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setIs3D((v) => !v);
+              }}
+              className={`min-h-[28px] cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                is3D
+                  ? "bg-sky-500 text-zinc-950"
+                  : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+              }`}
+              title="Ubah tampilan 3D / 2D"
+            >
+              {is3D ? "3D" : "2D"}
             </button>
-            <button type="button" role="tab" aria-selected={activeTab === "peers"} onClick={() => setActiveTab("peers")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "peers" ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
-              <Users className="h-3.5 w-3.5" />Rekan ({onlinePeers.length})
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setRotateTrigger({ delta: -35, seq: Date.now() });
+              }}
+              className="min-h-[28px] cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              title="Putar Kiri"
+            >
+              <RotateCcw className="h-3 w-3" />
             </button>
-            <button type="button" role="tab" aria-selected={activeTab === "tma"} onClick={() => setActiveTab("tma")} className={`btn-tactile flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${activeTab === "tma" ? "border border-sky-500/40 bg-sky-500/15 text-sky-300 shadow-sm" : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"}`}>
-              <Waves className="h-3.5 w-3.5" />TMA ({tmaList.length})
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setRotateTrigger({ delta: 35, seq: Date.now() });
+              }}
+              className="min-h-[28px] cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              title="Putar Kanan"
+            >
+              <RotateCw className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate((prev) => {
+                  const next = !prev;
+                  if (next && !is3D) setIs3D(true);
+                  return next;
+                });
+              }}
+              className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                autoRotate
+                  ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                  : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              }`}
+              title="Putar otomatis 360°"
+            >
+              <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
+              <span className="hidden sm:inline">360°</span>
             </button>
           </div>
-          <div key={activeTab} className="panel-enter thin-scroll flex-1 overflow-y-auto p-3 space-y-3">
-            {activeTab === "status" && (
-              <>
-                {errorMsg && <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">{errorMsg}</div>}
-                <div className="rounded-2xl border border-zinc-800 bg-zinc-900/65 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-200">{profile.nama_lengkap} • {profile.unit_tim}</span>
-                    <Radio className="h-4 w-4 text-emerald-400 animate-pulse" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="rounded-xl bg-zinc-950/80 p-2.5">
-                      <div className="text-[10px] text-zinc-500">Latitude</div>
-                      <div className="font-mono font-semibold text-zinc-100">{latitude !== null ? latitude.toFixed(6) : "—"}</div>
-                    </div>
-                    <div className="rounded-xl bg-zinc-950/80 p-2.5">
-                      <div className="text-[10px] text-zinc-500">Longitude</div>
-                      <div className="font-mono font-semibold text-zinc-100">{longitude !== null ? longitude.toFixed(6) : "—"}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between rounded-xl bg-zinc-950/80 px-3 py-2 text-xs">
-                    <span className="flex items-center gap-1.5 text-zinc-400"><Gauge className="h-3.5 w-3.5 text-sky-400" />Kecepatan</span>
-                    <span className="font-mono font-bold text-zinc-100">{speedKmh.toFixed(1)} km/jam</span>
-                  </div>
-                  <div className="text-[11px] text-zinc-400">
-                    Update terakhir: {lastSentAt ? new Intl.DateTimeFormat("id-ID", { timeStyle: "medium", timeZone: "Asia/Jakarta" }).format(new Date(lastSentAt)) + " WIB" : "Menunggu sinyal GPS..."}
-                  </div>
+        </div>
+
+        {/* Quick Map Actions (Bottom-Left above status panel) */}
+        <div className="absolute bottom-3 left-2.5 z-[400] flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFocusTrigger((n) => n + 1)}
+            disabled={latitude === null}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"
+          >
+            <LocateFixed className="h-3.5 w-3.5 text-sky-400" />
+            <span>Lokasi Saya</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setJakartaTrigger((n) => n + 1)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
+          >
+            <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="hidden sm:inline">DKI Jakarta</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPeersDrawer((v) => !v)}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+              showPeersDrawer
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : "border-zinc-800 bg-[#0d1118] text-zinc-100 hover:bg-zinc-800"
+            }`}
+          >
+            <Users className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Rekan ({onlinePeers.length})</span>
+          </button>
+        </div>
+
+        {/* Compact Optional Peers Drawer */}
+        {showPeersDrawer && (
+          <div className="absolute bottom-14 left-2.5 z-[420] w-[calc(100vw-1.25rem)] max-w-xs rounded-xl border border-zinc-800 bg-[#0d1118] p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold text-zinc-200">
+                Rekan Aktif ({onlinePeers.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPeersDrawer(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                aria-label="Tutup daftar rekan"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="thin-scroll max-h-48 space-y-1.5 overflow-y-auto">
+              {onlinePeers.length === 0 ? (
+                <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-2.5 text-xs text-zinc-400">
+                  Belum ada rekan petugas lain yang online.
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" onClick={() => setFocusTrigger((n) => n + 1)} disabled={latitude === null} className="btn-tactile flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">
-                    <LocateFixed className="h-3.5 w-3.5 text-sky-400" />Lokasi Saya
-                  </button>
-                  <button type="button" onClick={() => setJakartaTrigger((n) => n + 1)} className="btn-tactile flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900/80 py-2.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
-                    <Crosshair className="h-3.5 w-3.5 text-emerald-400" />DKI Jakarta
-                  </button>
-                </div>
-              </>
-            )}
-            {activeTab === "peers" && (
-              <div className="space-y-2">
-                {onlinePeers.length === 0 ? (
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3 text-xs text-zinc-400">Belum ada rekan petugas lain yang sedang online.</div>
-                ) : (
-                  onlinePeers.map(({ profile: p, latestLocation }) => (
-                    <div key={p.id} className="card-interactive flex items-center justify-between rounded-2xl border border-zinc-800 bg-zinc-900/65 p-2.5">
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-zinc-100">{p.nama_lengkap}</div>
-                        <div className="text-[11px] text-zinc-400">{p.unit_tim} • {latestLocation ? `${latestLocation.kecepatan_kmh.toFixed(1)} km/j` : "Menunggu GPS"}</div>
+              ) : (
+                onlinePeers.map(({ profile: p, latestLocation }) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/60 px-2.5 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-semibold text-zinc-100">
+                        {p.nama_lengkap}
                       </div>
-                      {latestLocation && (
-                        <button type="button" onClick={() => setPeerFocusTarget({ lat: latestLocation.latitude, lng: latestLocation.longitude, seq: Date.now() })} className="btn-tactile rounded-xl border border-sky-500/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20">
-                          <Navigation className="h-3 w-3" />
-                        </button>
-                      )}
+                      <div className="text-[11px] text-zinc-400">
+                        {p.unit_tim} •{" "}
+                        {latestLocation
+                          ? `${latestLocation.kecepatan_kmh.toFixed(1)} km/j`
+                          : "Menunggu GPS"}
+                      </div>
                     </div>
-                  ))
-                )}
-              </div>
-            )}
-            {activeTab === "tma" && <TmaLivePanel tmaList={tmaList} compact />}
+                    {latestLocation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPeerFocusTarget({
+                            lat: latestLocation.latitude,
+                            lng: latestLocation.longitude,
+                            seq: Date.now(),
+                          });
+                          setShowPeersDrawer(false);
+                        }}
+                        className="rounded-lg border border-sky-500/40 bg-sky-500/15 p-2 text-sky-300 hover:bg-sky-500/25"
+                        title="Fokus ke rekan"
+                      >
+                        <Navigation className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-        </aside>
-      </div>
+        )}
+
+        <PetugasMiniMap
+          latitude={latitude}
+          longitude={longitude}
+          speedKmh={speedKmh}
+          namaLengkap={profile.nama_lengkap}
+          unitTim={profile.unit_tim}
+          isOnDuty={isOnDuty}
+          showRiskLayer={showRiskLayer}
+          showRadarLayer={showRadarLayer}
+          showPeersLayer={showPeersLayer}
+          radarZones={radarZones}
+          peers={peers}
+          basemap={basemap}
+          focusTrigger={focusTrigger}
+          jakartaTrigger={jakartaTrigger}
+          peerFocusTarget={peerFocusTarget}
+          is3D={is3D}
+          autoRotate={autoRotate}
+          rotateTrigger={rotateTrigger}
+          onAutoRotateChange={setAutoRotate}
+        />
+      </main>
+
+      {/* Field-Ready Bottom Status & Action Bar */}
+      <footer className="border-t border-zinc-800 bg-[#0d1118] px-3 py-2.5 sm:px-5">
+        {errorMsg && (
+          <div className="mb-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs text-red-300">
+            {errorMsg}
+          </div>
+        )}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          {/* Telemetry Strip */}
+          <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:gap-5">
+            <div className="rounded-lg border border-zinc-800 bg-[#090b0f] px-2.5 py-1.5 sm:border-0 sm:bg-transparent sm:p-0">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                Kecepatan
+              </div>
+              <div className="flex items-center gap-1 font-mono text-xs font-bold text-zinc-100 sm:text-sm">
+                <Gauge className="h-3.5 w-3.5 text-sky-400" />
+                <span>{speedKmh.toFixed(1)} km/j</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-zinc-800 bg-[#090b0f] px-2.5 py-1.5 sm:border-0 sm:bg-transparent sm:p-0">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                Akurasi GPS
+              </div>
+              <div className="font-mono text-xs font-bold text-zinc-100 sm:text-sm">
+                {accuracyMeters !== null ? `± ${accuracyMeters} m` : "—"}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-zinc-800 bg-[#090b0f] px-2.5 py-1.5 sm:border-0 sm:bg-transparent sm:p-0">
+              <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                {isNativeApp ? "Mode Native" : "Update"}
+              </div>
+              <div className="truncate font-mono text-xs font-semibold text-zinc-300">
+                {lastSentAt
+                  ? `${new Intl.DateTimeFormat("id-ID", {
+                      timeStyle: "medium",
+                      timeZone: "Asia/Jakarta",
+                    }).format(new Date(lastSentAt))} WIB`
+                  : "Menunggu..."}
+              </div>
+            </div>
+          </div>
+
+          {/* Large Touch-Friendly Controls */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <button
+              type="button"
+              onClick={() => {
+                if (isOnDuty) void stopTracking();
+                else void startTracking();
+              }}
+              className={`inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors sm:min-w-[140px] ${
+                isOnDuty
+                  ? "border border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                  : "bg-emerald-500 text-zinc-950 hover:bg-emerald-400"
+              }`}
+            >
+              {isOnDuty ? (
+                <>
+                  <Square className="h-4 w-4" />
+                  <span>Berhenti</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-4 w-4" />
+                  <span>Mulai Tugas</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={loggingOut}
+              className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-300 transition-colors hover:bg-red-500/20 disabled:opacity-50 sm:min-w-[110px]"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>{loggingOut ? "Keluar..." : "Logout"}</span>
+            </button>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
