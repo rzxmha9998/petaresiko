@@ -109,7 +109,6 @@ export default function AdminLiveMapView() {
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
   const [showClinicLayer, setShowClinicLayer] = useState(true);
   const [showTraffic, setShowTraffic] = useState(false);
-  const [trafficNotice, setTrafficNotice] = useState<string | null>(null);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [rotateTrigger, setRotateTrigger] = useState<{
@@ -206,12 +205,6 @@ export default function AdminLiveMapView() {
       });
     }
   };
-
-  useEffect(() => {
-    if (!trafficNotice) return;
-    const t = setTimeout(() => setTrafficNotice(null), 6000);
-    return () => clearTimeout(t);
-  }, [trafficNotice]);
 
   const handleToggleRoute = async (officerId: string) => {
     if (routeOfficerId === officerId) {
@@ -432,15 +425,6 @@ export default function AdminLiveMapView() {
   };
 
   const handleToggleTraffic = () => {
-    const tomtomKey = process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim();
-    if (!tomtomKey) {
-      setShowTraffic(false);
-      setTrafficNotice(
-        "NEXT_PUBLIC_TOMTOM_API_KEY belum dikonfigurasi. Isi API key TomTom terlebih dahulu untuk mengaktifkan layer lalu lintas."
-      );
-      return;
-    }
-    setTrafficNotice(null);
     setShowTraffic((prev) => !prev);
   };
 
@@ -512,186 +496,203 @@ export default function AdminLiveMapView() {
         )}
       </div>
 
-      {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar */}
-      <div className="panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
-        <button
-          type="button"
-          onClick={() => setShowRiskLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showRiskLayer
-              ? "bg-red-500/20 text-red-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-        >
-          <Layers className="h-3 w-3" />
-          <span className="hidden sm:inline">Risiko</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowRadarLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showRadarLayer
-              ? "bg-amber-500/20 text-amber-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-        >
-          <Radar className="h-3 w-3" />
-          <span className="hidden sm:inline">Radar</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowGovHospitalLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showGovHospitalLayer
-              ? "bg-sky-500/20 text-sky-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Tampilkan / Sembunyikan RS Pemerintah"
-        >
-          <Building2 className="h-3 w-3" />
-          <span className="hidden sm:inline">RS Pem</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowPrivateHospitalLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showPrivateHospitalLayer
-              ? "bg-amber-500/20 text-amber-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Tampilkan / Sembunyikan RS Swasta"
-        >
-          <Building2 className="h-3 w-3" />
-          <span className="hidden sm:inline">RS Swasta</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowClinicLayer((v) => !v)}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
-            showClinicLayer
-              ? "bg-emerald-500/20 text-emerald-300"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Tampilkan / Sembunyikan Puskesmas (Dinkes DKI)"
-        >
-          <MapPin className="h-3 w-3" />
-          <span className="hidden md:inline">Puskesmas</span>
-        </button>
+      {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar (2 Baris Rapi, Anti-Menciut) */}
+      <div className="panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
+        {/* Baris 1: Layer & Plot Titik */}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
+          <button
+            type="button"
+            onClick={() => setShowRiskLayer((v) => !v)}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showRiskLayer
+                ? "bg-red-500/20 text-red-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5 shrink-0" />
+            <span>Risiko</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRadarLayer((v) => !v)}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showRadarLayer
+                ? "bg-amber-500/20 text-amber-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Radar className="h-3.5 w-3.5 shrink-0" />
+            <span>Radar</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowGovHospitalLayer((v) => !v)}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showGovHospitalLayer
+                ? "bg-sky-500/20 text-sky-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+            title="Tampilkan / Sembunyikan RS Pemerintah"
+          >
+            <Building2 className="h-3.5 w-3.5 shrink-0" />
+            <span>RS Pem</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPrivateHospitalLayer((v) => !v)}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showPrivateHospitalLayer
+                ? "bg-amber-500/20 text-amber-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+            title="Tampilkan / Sembunyikan RS Swasta"
+          >
+            <Building2 className="h-3.5 w-3.5 shrink-0" />
+            <span>RS Swasta</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowClinicLayer((v) => !v)}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showClinicLayer
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+            title="Tampilkan / Sembunyikan Puskesmas (Dinkes DKI)"
+          >
+            <MapPin className="h-3.5 w-3.5 shrink-0" />
+            <span>Puskesmas</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleTraffic}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+              showTraffic
+                ? "bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/50"
+                : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+            }`}
+            title="Tampilkan / Sembunyikan Layer Lalu Lintas Real-Time"
+          >
+            <TrafficCone className="h-3.5 w-3.5 shrink-0" />
+            <span>Lalu Lintas</span>
+          </button>
 
-        <div className="h-4 w-px bg-zinc-800" />
+          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
 
-        <button
-          type="button"
-          onClick={() => {
-            setIsPickingRadar(false);
-            setIsPlottingRujukan((v) => !v);
-          }}
-          className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold ${
-            isPlottingRujukan
-              ? "bg-sky-500 text-zinc-950"
-              : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
-          }`}
-        >
-          <Plus className="h-3 w-3" />
-          <span>{isPlottingRujukan ? "Batal Plot" : "Plot Titik"}</span>
-        </button>
-
-        <div className="h-4 w-px bg-zinc-800" />
-
-        <div className="flex items-center gap-1">
-          <Globe className="hidden h-3 w-3 text-zinc-400 sm:block" />
-          {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setBasemap(id)}
-              className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                basemap === id
-                  ? "bg-sky-500 font-semibold text-zinc-950 shadow-sm"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              {BASEMAPS[id].label}
-            </button>
-          ))}
+          <button
+            type="button"
+            onClick={() => {
+              setIsPickingRadar(false);
+              setIsPlottingRujukan((v) => !v);
+            }}
+            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+              isPlottingRujukan
+                ? "bg-sky-500 text-zinc-950"
+                : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+            }`}
+          >
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span>{isPlottingRujukan ? "Batal Plot" : "Plot Titik"}</span>
+          </button>
         </div>
 
-        <div className="h-4 w-px bg-zinc-800" />
+        {/* Baris 2: Gaya Peta & Kamera 3D */}
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
+          <div className="flex flex-wrap items-center gap-1">
+            <Globe className="hidden h-3 w-3 shrink-0 text-zinc-400 sm:block" />
+            {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBasemap(id)}
+                className={`btn-tactile shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  basemap === id
+                    ? "bg-sky-500 font-semibold text-zinc-950 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                {BASEMAPS[id].label}
+              </button>
+            ))}
+          </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setAutoRotate(false);
-              setIs3D((v) => !v);
-            }}
-            className={`btn-tactile cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-bold ${
-              is3D
-                ? "bg-sky-500 text-zinc-950 shadow-sm"
-                : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-            }`}
-            title="Ubah tampilan 3D / 2D"
-          >
-            {is3D ? "3D" : "2D"}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAutoRotate(false);
-              setRotateTrigger({ delta: -35, seq: Date.now() });
-            }}
-            className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            title="Putar Kiri"
-          >
-            <RotateCcw className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAutoRotate(false);
-              setRotateTrigger({ delta: 35, seq: Date.now() });
-            }}
-            className="btn-tactile cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            title="Putar Kanan"
-          >
-            <RotateCw className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAutoRotate((prev) => {
-                const next = !prev;
-                if (next && !is3D) setIs3D(true);
-                return next;
-              });
-            }}
-            className={`btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-              autoRotate
-                ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-                : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            }`}
-            title="Putar otomatis 360°"
-          >
-            <Compass
-              className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`}
-            />
-            <span className="hidden sm:inline">360°</span>
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              setFlyTarget({
-                lat: JAKARTA_CENTER[0],
-                lng: JAKARTA_CENTER[1],
-                zoom: JAKARTA_DEFAULT_ZOOM,
-                seq: Date.now(),
-              })
-            }
-            className="btn-tactile cursor-pointer rounded-md p-1 text-emerald-400 hover:bg-zinc-800"
-            title="Fokus ke DKI Jakarta"
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-          </button>
+          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setIs3D((v) => !v);
+              }}
+              className={`btn-tactile shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold ${
+                is3D
+                  ? "bg-sky-500 text-zinc-950 shadow-sm"
+                  : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
+              }`}
+              title="Ubah tampilan 3D / 2D"
+            >
+              {is3D ? "3D" : "2D"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setRotateTrigger({ delta: -35, seq: Date.now() });
+              }}
+              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              title="Putar Kiri"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate(false);
+                setRotateTrigger({ delta: 35, seq: Date.now() });
+              }}
+              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              title="Putar Kanan"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAutoRotate((prev) => {
+                  const next = !prev;
+                  if (next && !is3D) setIs3D(true);
+                  return next;
+                });
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold ${
+                autoRotate
+                  ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                  : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              }`}
+              title="Putar otomatis 360°"
+            >
+              <Compass
+                className={`h-3 w-3 shrink-0 ${autoRotate ? "animate-spin" : ""}`}
+              />
+              <span>360°</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setFlyTarget({
+                  lat: JAKARTA_CENTER[0],
+                  lng: JAKARTA_CENTER[1],
+                  zoom: JAKARTA_DEFAULT_ZOOM,
+                  seq: Date.now(),
+                })
+              }
+              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-emerald-400 hover:bg-zinc-800"
+              title="Fokus ke DKI Jakarta"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1196,24 +1197,6 @@ export default function AdminLiveMapView() {
             )}
           </div>
         </aside>
-      )}
-
-      {/* Tooltip / Notifikasi TomTom API Key atau Error */}
-      {trafficNotice && (
-        <div className="panel-enter absolute right-2.5 top-14 z-[425] max-w-sm rounded-xl border border-amber-500/40 bg-[#0d1118]/95 px-3.5 py-2.5 text-xs text-amber-200 shadow-2xl">
-          <div className="flex items-start gap-2.5">
-            <TrafficCone className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-            <span className="flex-1 leading-relaxed">{trafficNotice}</span>
-            <button
-              type="button"
-              onClick={() => setTrafficNotice(null)}
-              className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
-              aria-label="Tutup notifikasi lalu lintas"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
       )}
 
       {/* Legenda Mini Layer Lalu Lintas Real-Time */}

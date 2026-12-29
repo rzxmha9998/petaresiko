@@ -758,32 +758,30 @@ export default function AdminRiskMap({
     if (map.getLayer("jakarta-risk-line")) map.setLayoutProperty("jakarta-risk-line", "visibility", vis);
   }, [showRiskLayer]);
 
-  // Lazy-load & toggle TomTom Traffic Flow Tiles (hemat kuota: baru dimuat saat diaktifkan)
+  // Lazy-load & toggle Layer Lalu Lintas Real-Time (gratis tanpa API key)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
-    const tomtomKey = process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim();
-
-    if (!showTraffic || !tomtomKey) {
+    if (!showTraffic) {
       if (map.getLayer("traffic-flow-layer")) {
         map.setLayoutProperty("traffic-flow-layer", "visibility", "none");
       }
       return;
     }
 
-    if (!map.getSource("tomtom-traffic-flow")) {
-      map.addSource("tomtom-traffic-flow", {
+    if (!map.getSource("google-traffic-flow")) {
+      map.addSource("google-traffic-flow", {
         type: "raster",
         tiles: [
-          `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(
-            tomtomKey
-          )}&tileSize=256`,
+          "https://mt0.google.com/vt/lyrs=h,traffic&x={x}&y={y}&z={z}",
+          "https://mt1.google.com/vt/lyrs=h,traffic&x={x}&y={y}&z={z}",
+          "https://mt2.google.com/vt/lyrs=h,traffic&x={x}&y={y}&z={z}",
+          "https://mt3.google.com/vt/lyrs=h,traffic&x={x}&y={y}&z={z}",
         ],
         tileSize: 256,
         minzoom: 0,
         maxzoom: 22,
-        attribution: "© TomTom Traffic",
       });
     }
 
@@ -800,9 +798,9 @@ export default function AdminRiskMap({
         {
           id: "traffic-flow-layer",
           type: "raster",
-          source: "tomtom-traffic-flow",
+          source: "google-traffic-flow",
           paint: {
-            "raster-opacity": 0.85,
+            "raster-opacity": 0.9,
           },
           layout: {
             visibility: "visible",
