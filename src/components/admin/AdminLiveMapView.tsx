@@ -23,6 +23,7 @@ import {
   RotateCw,
   Route,
   Search,
+  TrafficCone,
   Trash2,
   Users,
   X,
@@ -107,6 +108,8 @@ export default function AdminLiveMapView() {
   const [showGovHospitalLayer, setShowGovHospitalLayer] = useState(true);
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
   const [showClinicLayer, setShowClinicLayer] = useState(true);
+  const [showTraffic, setShowTraffic] = useState(false);
+  const [trafficNotice, setTrafficNotice] = useState<string | null>(null);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [rotateTrigger, setRotateTrigger] = useState<{
@@ -203,6 +206,12 @@ export default function AdminLiveMapView() {
       });
     }
   };
+
+  useEffect(() => {
+    if (!trafficNotice) return;
+    const t = setTimeout(() => setTrafficNotice(null), 6000);
+    return () => clearTimeout(t);
+  }, [trafficNotice]);
 
   const handleToggleRoute = async (officerId: string) => {
     if (routeOfficerId === officerId) {
@@ -416,8 +425,23 @@ export default function AdminLiveMapView() {
       coordinates: best.route.coordinates,
       distanceMeters: best.route.distanceMeters,
       durationSeconds: best.route.durationSeconds,
+      trafficDelaySeconds: best.route.trafficDelaySeconds,
+      provider: best.route.provider,
       fallback: best.route.fallback,
     });
+  };
+
+  const handleToggleTraffic = () => {
+    const tomtomKey = process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim();
+    if (!tomtomKey) {
+      setShowTraffic(false);
+      setTrafficNotice(
+        "NEXT_PUBLIC_TOMTOM_API_KEY belum dikonfigurasi. Isi API key TomTom terlebih dahulu untuk mengaktifkan layer lalu lintas."
+      );
+      return;
+    }
+    setTrafficNotice(null);
+    setShowTraffic((prev) => !prev);
   };
 
   return (
@@ -432,6 +456,7 @@ export default function AdminLiveMapView() {
         showGovHospitalLayer={showGovHospitalLayer}
         showPrivateHospitalLayer={showPrivateHospitalLayer}
         showClinicLayer={showClinicLayer}
+        showTraffic={showTraffic}
         basemap={basemap}
         selectedOfficerId={selectedOfficerId}
         routeOfficerId={routeOfficerId}
@@ -1173,7 +1198,53 @@ export default function AdminLiveMapView() {
         </aside>
       )}
 
-      {/* Loading / Error Toast for OSRM Route */}
+      {/* Tooltip / Notifikasi TomTom API Key atau Error */}
+      {trafficNotice && (
+        <div className="panel-enter absolute right-2.5 top-14 z-[425] max-w-sm rounded-xl border border-amber-500/40 bg-[#0d1118]/95 px-3.5 py-2.5 text-xs text-amber-200 shadow-2xl">
+          <div className="flex items-start gap-2.5">
+            <TrafficCone className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <span className="flex-1 leading-relaxed">{trafficNotice}</span>
+            <button
+              type="button"
+              onClick={() => setTrafficNotice(null)}
+              className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
+              aria-label="Tutup notifikasi lalu lintas"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Legenda Mini Layer Lalu Lintas Real-Time */}
+      {showTraffic && (
+        <div
+          className={`panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
+            drawerOpen ? "left-2.5 sm:left-[23.75rem]" : "left-2.5"
+          }`}
+        >
+          <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+            <TrafficCone className="h-3 w-3 text-emerald-400" />
+            <span>Lalu Lintas</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              Lancar
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+              Padat
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+              Macet
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Loading / Error Toast for OSRM/TomTom Route */}
       {(loadingRouteMsg || routeErrorMsg) && (
         <div className="panel-enter absolute bottom-5 left-1/2 z-[420] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
           {loadingRouteMsg ? (
@@ -1213,6 +1284,23 @@ export default function AdminLiveMapView() {
                 <span className="text-[11px] text-zinc-400">
                   Unit: <b className="text-zinc-200">{activeHospitalRoute.officerName}</b>
                 </span>
+                {activeHospitalRoute.provider === "tomtom" &&
+                  typeof activeHospitalRoute.trafficDelaySeconds === "number" && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        activeHospitalRoute.trafficDelaySeconds >= 30
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "bg-emerald-500/15 text-emerald-300"
+                      }`}
+                    >
+                      {activeHospitalRoute.trafficDelaySeconds >= 30
+                        ? `+${Math.max(
+                            1,
+                            Math.round(activeHospitalRoute.trafficDelaySeconds / 60)
+                          )} mnt karena macet`
+                        : "Lalu lintas lancar"}
+                    </span>
+                  )}
               </div>
               <div className="mt-1 truncate text-sm font-bold text-white">
                 {activeHospitalRoute.hospital.nama}
@@ -1246,8 +1334,8 @@ export default function AdminLiveMapView() {
               </div>
               {activeHospitalRoute.fallback && (
                 <div className="mt-1 text-[10px] text-amber-300">
-                  OSRM sedang sibuk — menampilkan estimasi garis lurus. Gunakan
-                  Google Maps untuk navigasi belokan.
+                  Layanan rute sedang sibuk — menampilkan estimasi garis lurus.
+                  Gunakan Google Maps untuk navigasi belokan.
                 </div>
               )}
             </div>

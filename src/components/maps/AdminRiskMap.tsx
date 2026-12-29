@@ -121,6 +121,8 @@ export interface ActiveHospitalRoute {
   coordinates: [number, number][];
   distanceMeters: number;
   durationSeconds: number;
+  trafficDelaySeconds?: number;
+  provider?: "tomtom" | "osrm" | "fallback";
   fallback: boolean;
 }
 
@@ -133,6 +135,7 @@ interface AdminRiskMapProps {
   showGovHospitalLayer: boolean;
   showPrivateHospitalLayer: boolean;
   showClinicLayer: boolean;
+  showTraffic: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
   routeOfficerId: string | null;
@@ -215,6 +218,7 @@ export default function AdminRiskMap({
   showGovHospitalLayer,
   showPrivateHospitalLayer,
   showClinicLayer,
+  showTraffic,
   basemap,
   selectedOfficerId,
   routeOfficerId,
@@ -753,6 +757,63 @@ export default function AdminRiskMap({
     if (map.getLayer("jakarta-risk-fill")) map.setLayoutProperty("jakarta-risk-fill", "visibility", vis);
     if (map.getLayer("jakarta-risk-line")) map.setLayoutProperty("jakarta-risk-line", "visibility", vis);
   }, [showRiskLayer]);
+
+  // Lazy-load & toggle TomTom Traffic Flow Tiles (hemat kuota: baru dimuat saat diaktifkan)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+
+    const tomtomKey = process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim();
+
+    if (!showTraffic || !tomtomKey) {
+      if (map.getLayer("traffic-flow-layer")) {
+        map.setLayoutProperty("traffic-flow-layer", "visibility", "none");
+      }
+      return;
+    }
+
+    if (!map.getSource("tomtom-traffic-flow")) {
+      map.addSource("tomtom-traffic-flow", {
+        type: "raster",
+        tiles: [
+          `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(
+            tomtomKey
+          )}&tileSize=256`,
+        ],
+        tileSize: 256,
+        minzoom: 0,
+        maxzoom: 22,
+        attribution: "© TomTom Traffic",
+      });
+    }
+
+    if (!map.getLayer("traffic-flow-layer")) {
+      const beforeLayerId = map.getLayer("jakarta-risk-fill")
+        ? "jakarta-risk-fill"
+        : map.getLayer("officer-route-line")
+          ? "officer-route-line"
+          : map.getLayer("active-route-casing")
+            ? "active-route-casing"
+            : undefined;
+
+      map.addLayer(
+        {
+          id: "traffic-flow-layer",
+          type: "raster",
+          source: "tomtom-traffic-flow",
+          paint: {
+            "raster-opacity": 0.85,
+          },
+          layout: {
+            visibility: "visible",
+          },
+        },
+        beforeLayerId
+      );
+    } else {
+      map.setLayoutProperty("traffic-flow-layer", "visibility", "visible");
+    }
+  }, [showTraffic, styleRevision]);
 
   // Update Radar Zones GeoJSON + Markers
   // Update Radar Zones
