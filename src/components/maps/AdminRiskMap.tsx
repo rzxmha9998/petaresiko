@@ -1142,7 +1142,10 @@ export default function AdminRiskMap({
         if (!item.is_valid_coord) return false;
         if (item.kategori === "rs_pemerintah") return showGovHospitalLayer;
         if (item.kategori === "rs_swasta") return showPrivateHospitalLayer;
-        return showClinicLayer;
+        if (item.kategori === "puskesmas" || item.kategori === "posko") {
+          return showClinicLayer;
+        }
+        return showClinicLayer && Boolean(item.created_by);
       })
       .map((item) => ({
         type: "Feature" as const,

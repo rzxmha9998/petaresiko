@@ -106,7 +106,7 @@ export default function AdminLiveMapView() {
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showGovHospitalLayer, setShowGovHospitalLayer] = useState(true);
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
-  const [showClinicLayer, setShowClinicLayer] = useState(false);
+  const [showClinicLayer, setShowClinicLayer] = useState(true);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [rotateTrigger, setRotateTrigger] = useState<{
@@ -547,10 +547,10 @@ export default function AdminLiveMapView() {
               ? "bg-emerald-500/20 text-emerald-300"
               : "text-zinc-400 hover:text-zinc-200"
           }`}
-          title="Tampilkan / Sembunyikan Puskesmas & Klinik"
+          title="Tampilkan / Sembunyikan Puskesmas (Dinkes DKI)"
         >
           <MapPin className="h-3 w-3" />
-          <span className="hidden md:inline">PKM/Klinik</span>
+          <span className="hidden md:inline">Puskesmas</span>
         </button>
 
         <div className="h-4 w-px bg-zinc-800" />

@@ -67,10 +67,24 @@ async function main() {
   const seen = new Set<string>();
 
   for (const m of html.matchAll(blockRegex)) {
-    const lat = Number.parseFloat(m[1].trim());
-    const lng = Number.parseFloat(m[2].trim());
+    let lat = Number.parseFloat(m[1].trim());
+    let lng = Number.parseFloat(m[2].trim());
     const nama = m[3].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
     const rawBody = m[4];
+
+    // Fix swapped [lng, lat] in Dinkes HTML (e.g. Rawa Terate, Cengkareng Timur)
+    if (lat > 100 && lat < 115 && lng < 0 && lng > -10) {
+      const tmp = lat;
+      lat = lng;
+      lng = tmp;
+    }
+    // Fix missing decimal point in Dinkes HTML (e.g. -6115756 -> -6.115756 for Duri Pulo)
+    if (lat < -1000 && lat > -100000000) {
+      lat = lat / 1_000_000;
+    }
+    if (lng > 1000 && lng < 1000000000) {
+      lng = lng / 1_000_000;
+    }
 
     const websiteMatch = rawBody.match(/href=['"]([^'"]+)['"]/i);
     const website = websiteMatch ? websiteMatch[1].trim() : null;
