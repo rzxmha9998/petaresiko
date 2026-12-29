@@ -788,12 +788,12 @@ export default function AdminRiskMap({
     }
 
     if (!map.getLayer("traffic-flow-layer")) {
-      const beforeLayerId = map.getLayer("jakarta-risk-fill")
-        ? "jakarta-risk-fill"
-        : map.getLayer("officer-route-line")
-          ? "officer-route-line"
-          : map.getLayer("active-route-casing")
-            ? "active-route-casing"
+      const beforeLayerId = map.getLayer("officer-route-line")
+        ? "officer-route-line"
+        : map.getLayer("active-route-casing")
+          ? "active-route-casing"
+          : map.getLayer("titik-rujukan-icon")
+            ? "titik-rujukan-icon"
             : undefined;
 
       map.addLayer(
