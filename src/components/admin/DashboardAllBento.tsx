@@ -6,8 +6,10 @@ import {
   Activity,
   ArrowRight,
   BarChart3,
+  Building2,
   Gauge,
   MapPin,
+  Phone,
   Radar,
   RefreshCw,
   Users,
@@ -17,6 +19,7 @@ import { useAdminData } from "@/components/admin/AdminContext";
 import AnimatedNumber from "@/components/common/AnimatedNumber";
 import { isOfficerGpsLive } from "@/components/maps/officerIcon";
 import TmaLivePanel, { getTmaRegionCategory } from "@/components/tma/TmaLivePanel";
+import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import { getSiagaBadgeStyles } from "@/lib/tmaUtils";
 
 function formatWibClock(iso: string) {
@@ -39,6 +42,7 @@ export default function DashboardAllBento() {
     onlineOfficers,
     radarZones,
     tmaList,
+    titikRujukan,
     lastRefreshedAt,
     refreshing,
     nowMs,
@@ -302,50 +306,106 @@ export default function DashboardAllBento() {
                 Belum ada petugas yang sedang online saat ini.
               </div>
             ) : (
-              <div className="thin-scroll grid max-h-[260px] gap-2.5 overflow-y-auto sm:grid-cols-2">
+              <div className="thin-scroll grid max-h-[300px] gap-2.5 overflow-y-auto sm:grid-cols-2">
                 {onlineOfficers.map(({ profile, latestLocation }) => {
                   const gpsLive = isOfficerGpsLive(
                     latestLocation?.updated_at,
                     nowMs
                   );
+                  const nearest = latestLocation
+                    ? getNearestHospitals(
+                        latestLocation.latitude,
+                        latestLocation.longitude,
+                        titikRujukan,
+                        1
+                      )
+                    : null;
+                  const nearestGov = nearest?.pemerintah[0] ?? null;
+                  const nearestPriv = nearest?.swasta[0] ?? null;
+
                   return (
                     <Link
                       key={profile.id}
                       href={`/admin/peta?focus=${profile.id}`}
-                      className="card-interactive flex items-center justify-between rounded-xl border border-white/10 bg-black/25 p-3 hover:border-sky-400/35 hover:bg-white/5"
+                      className="card-interactive flex flex-col justify-between gap-2 rounded-xl border border-white/10 bg-black/25 p-3 hover:border-sky-400/35 hover:bg-white/5"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-xs font-bold text-zinc-100">
-                            {profile.nama_lengkap}
-                          </span>
-                          <span
-                            className={`h-2 w-2 shrink-0 rounded-full ${
-                              gpsLive ? "bg-emerald-400" : "bg-zinc-500"
-                            }`}
-                          />
-                        </div>
-                        <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400">
-                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-semibold text-zinc-200">
-                            {profile.unit_tim}
-                          </span>
-                          <span>
-                            {gpsLive ? "GPS Live" : "Standby / Terkunci"}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="text-right font-mono text-xs text-zinc-200">
-                        {latestLocation ? (
-                          <div className="flex items-center gap-1">
-                            <Gauge className="h-3 w-3 text-sky-400" />
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-xs font-bold text-zinc-100">
+                              {profile.nama_lengkap}
+                            </span>
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                gpsLive ? "bg-emerald-400" : "bg-zinc-500"
+                              }`}
+                            />
+                          </div>
+                          <div className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400">
+                            <span className="rounded bg-white/10 px-1.5 py-0.5 font-semibold text-zinc-200">
+                              {profile.unit_tim}
+                            </span>
                             <span>
-                              {latestLocation.kecepatan_kmh.toFixed(1)} km/j
+                              {gpsLive ? "GPS Live" : "Standby / Terkunci"}
                             </span>
                           </div>
-                        ) : (
-                          <span className="text-zinc-500">—</span>
-                        )}
+                        </div>
+                        <div className="text-right font-mono text-xs text-zinc-200">
+                          {latestLocation ? (
+                            <div className="flex items-center gap-1">
+                              <Gauge className="h-3 w-3 text-sky-400" />
+                              <span>
+                                {latestLocation.kecepatan_kmh.toFixed(1)} km/j
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-zinc-500">—</span>
+                          )}
+                        </div>
                       </div>
+
+                      {(nearestGov || nearestPriv) && (
+                        <div className="space-y-1 border-t border-white/10 pt-2 text-[10px] leading-snug">
+                          {nearestGov && (
+                            <div className="flex items-center justify-between gap-2 text-sky-300">
+                              <span className="flex min-w-0 items-center gap-1 truncate">
+                                <Building2 className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  RS Pem: {nearestGov.hospital.nama}
+                                </span>
+                              </span>
+                              <span className="shrink-0 font-mono text-zinc-300">
+                                {formatDistanceKm(nearestGov.distanceMeters)}
+                                {nearestGov.hospital.telepon ? (
+                                  <span className="ml-1.5 inline-flex items-center gap-0.5 text-zinc-400">
+                                    <Phone className="h-2.5 w-2.5" />
+                                    {nearestGov.hospital.telepon}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </div>
+                          )}
+                          {nearestPriv && (
+                            <div className="flex items-center justify-between gap-2 text-amber-300">
+                              <span className="flex min-w-0 items-center gap-1 truncate">
+                                <Building2 className="h-3 w-3 shrink-0" />
+                                <span className="truncate">
+                                  RS Swasta: {nearestPriv.hospital.nama}
+                                </span>
+                              </span>
+                              <span className="shrink-0 font-mono text-zinc-300">
+                                {formatDistanceKm(nearestPriv.distanceMeters)}
+                                {nearestPriv.hospital.telepon ? (
+                                  <span className="ml-1.5 inline-flex items-center gap-0.5 text-zinc-400">
+                                    <Phone className="h-2.5 w-2.5" />
+                                    {nearestPriv.hospital.telepon}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </Link>
                   );
                 })}

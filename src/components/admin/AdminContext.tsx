@@ -17,6 +17,8 @@ import type {
   LokasiPetugas,
   OfficerTrackingState,
   Profile,
+  TitikRujukan,
+  TitikRujukanKategori,
   TmaBanjir,
   ZonaRisiko,
 } from "@/types/database";
@@ -34,12 +36,24 @@ export interface ConcentricRadarInput {
   fillOpacity: number;
 }
 
+export interface TitikRujukanInput {
+  nama: string;
+  kategori: TitikRujukanKategori;
+  telepon?: string | null;
+  alamat?: string | null;
+  keterangan?: string | null;
+  lat: number;
+  lng: number;
+  is_valid_coord?: boolean;
+}
+
 interface AdminContextValue {
   adminProfile: Profile;
   officers: OfficerTrackingState[];
   onlineOfficers: OfficerTrackingState[];
   radarZones: ZonaRisiko[];
   tmaList: TmaBanjir[];
+  titikRujukan: TitikRujukan[];
   realtimeStatus: "connecting" | "connected" | "error";
   lastRefreshedAt: string;
   refreshing: boolean;
@@ -51,6 +65,9 @@ interface AdminContextValue {
   fetchOfficerRoute: (officerId: string) => Promise<LokasiPetugas[]>;
   saveConcentricRadarGroup: (input: ConcentricRadarInput) => Promise<void>;
   deleteRadarZone: (zone: ZonaRisiko) => Promise<void>;
+  createTitikRujukan: (input: TitikRujukanInput) => Promise<TitikRujukan>;
+  updateTitikRujukan: (id: string, input: Partial<TitikRujukanInput>) => Promise<TitikRujukan>;
+  deleteTitikRujukan: (id: string) => Promise<void>;
   createOfficerAccount: (input: {
     nama: string;
     email: string;
@@ -67,6 +84,7 @@ interface AdminProviderProps {
   initialOfficers: OfficerTrackingState[];
   initialRadarZones: ZonaRisiko[];
   initialTmaList: TmaBanjir[];
+  initialTitikRujukan?: TitikRujukan[];
   children: ReactNode;
 }
 
@@ -75,6 +93,7 @@ export function AdminProvider({
   initialOfficers,
   initialRadarZones,
   initialTmaList,
+  initialTitikRujukan = [],
   children,
 }: AdminProviderProps) {
   const router = useRouter();
@@ -83,6 +102,7 @@ export function AdminProvider({
   const [officers, setOfficers] = useState<OfficerTrackingState[]>(initialOfficers);
   const [radarZones, setRadarZones] = useState<ZonaRisiko[]>(initialRadarZones);
   const [tmaList, setTmaList] = useState<TmaBanjir[]>(initialTmaList);
+  const [titikRujukan, setTitikRujukan] = useState<TitikRujukan[]>(initialTitikRujukan);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
   const [refreshing, setRefreshing] = useState(false);
@@ -98,24 +118,34 @@ export function AdminProvider({
     setRefreshing(true);
     try {
       const supabase = supabaseRef.current;
-      const [{ data: profs }, { data: locs }, { data: zones }, { data: tmas }] =
-        await Promise.all([
-          supabase
-            .from("profiles")
-            .select("*")
-            .eq("role", "petugas")
-            .order("is_online", { ascending: false })
-            .order("last_seen", { ascending: false }),
-          supabase.rpc("get_latest_officer_locations"),
-          supabase
-            .from("zona_risiko")
-            .select("*")
-            .order("created_at", { ascending: false }),
-          supabase
-            .from("tma_banjir")
-            .select("*")
-            .order("pintu_air", { ascending: true }),
-        ]);
+      const [
+        { data: profs },
+        { data: locs },
+        { data: zones },
+        { data: tmas },
+        { data: rujukans },
+      ] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("*")
+          .eq("role", "petugas")
+          .order("is_online", { ascending: false })
+          .order("last_seen", { ascending: false }),
+        supabase.rpc("get_latest_officer_locations"),
+        supabase
+          .from("zona_risiko")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("tma_banjir")
+          .select("*")
+          .order("pintu_air", { ascending: true }),
+        supabase
+          .from("titik_rujukan")
+          .select("*")
+          .order("nama", { ascending: true })
+          .limit(2000),
+      ]);
 
       if (profs) {
         const latestMap = new Map<string, LokasiPetugas>();
@@ -133,6 +163,7 @@ export function AdminProvider({
       }
       if (zones) setRadarZones(zones as ZonaRisiko[]);
       if (tmas) setTmaList(tmas as TmaBanjir[]);
+      if (rujukans) setTitikRujukan(rujukans as TitikRujukan[]);
       setLastRefreshedAt(new Date().toISOString());
     } finally {
       setRefreshing(false);
@@ -141,6 +172,17 @@ export function AdminProvider({
 
   useEffect(() => {
     const supabase = supabaseRef.current;
+    // Muat titik_rujukan saat mount jika belum terisi dari SSR
+    if (initialTitikRujukan.length === 0) {
+      supabase
+        .from("titik_rujukan")
+        .select("*")
+        .order("nama", { ascending: true })
+        .limit(2000)
+        .then(({ data }) => {
+          if (data) setTitikRujukan(data as TitikRujukan[]);
+        });
+    }
 
     const channel = supabase
       .channel("admin-peta-resiko-live")
@@ -213,6 +255,24 @@ export function AdminProvider({
             setTmaList((prev) => prev.filter((x) => x.id !== oldRow.id));
           }
           setLastRefreshedAt(new Date().toISOString());
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "titik_rujukan" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const r = payload.new as TitikRujukan;
+            setTitikRujukan((prev) =>
+              prev.some((x) => x.id === r.id) ? prev : [r, ...prev]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            const r = payload.new as TitikRujukan;
+            setTitikRujukan((prev) => prev.map((x) => (x.id === r.id ? r : x)));
+          } else if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id: string };
+            setTitikRujukan((prev) => prev.filter((x) => x.id !== oldRow.id));
+          }
         }
       )
       .subscribe((status) => {
@@ -378,6 +438,85 @@ export function AdminProvider({
     router.refresh();
   }, [router]);
 
+  const createTitikRujukan = useCallback(
+    async (input: TitikRujukanInput): Promise<TitikRujukan> => {
+      const { data, error } = await supabaseRef.current
+        .from("titik_rujukan")
+        .insert({
+          nama: input.nama.trim(),
+          kategori: input.kategori,
+          telepon: input.telepon?.trim() || null,
+          alamat: input.alamat?.trim() || null,
+          keterangan: input.keterangan?.trim() || null,
+          lat: input.lat,
+          lng: input.lng,
+          is_valid_coord: input.is_valid_coord ?? true,
+          created_by: adminProfile.id,
+        })
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal menyimpan titik rujukan.");
+      }
+      const created = data as TitikRujukan;
+      setTitikRujukan((prev) =>
+        prev.some((x) => x.id === created.id) ? prev : [created, ...prev]
+      );
+      return created;
+    },
+    [adminProfile.id]
+  );
+
+  const updateTitikRujukan = useCallback(
+    async (
+      id: string,
+      input: Partial<TitikRujukanInput>
+    ): Promise<TitikRujukan> => {
+      const payload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (input.nama !== undefined) payload.nama = input.nama.trim();
+      if (input.kategori !== undefined) payload.kategori = input.kategori;
+      if (input.telepon !== undefined) payload.telepon = input.telepon?.trim() || null;
+      if (input.alamat !== undefined) payload.alamat = input.alamat?.trim() || null;
+      if (input.keterangan !== undefined)
+        payload.keterangan = input.keterangan?.trim() || null;
+      if (input.lat !== undefined) payload.lat = input.lat;
+      if (input.lng !== undefined) payload.lng = input.lng;
+      if (input.is_valid_coord !== undefined)
+        payload.is_valid_coord = input.is_valid_coord;
+
+      const { data, error } = await supabaseRef.current
+        .from("titik_rujukan")
+        .update(payload)
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal memperbarui titik rujukan.");
+      }
+      const updated = data as TitikRujukan;
+      setTitikRujukan((prev) =>
+        prev.map((x) => (x.id === updated.id ? updated : x))
+      );
+      return updated;
+    },
+    []
+  );
+
+  const deleteTitikRujukan = useCallback(async (id: string) => {
+    const { error } = await supabaseRef.current
+      .from("titik_rujukan")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      throw new Error(error.message);
+    }
+    setTitikRujukan((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
   return (
     <AdminContext.Provider
       value={{
@@ -386,6 +525,7 @@ export function AdminProvider({
         onlineOfficers,
         radarZones,
         tmaList,
+        titikRujukan,
         realtimeStatus,
         lastRefreshedAt,
         refreshing,
@@ -397,6 +537,9 @@ export function AdminProvider({
         fetchOfficerRoute,
         saveConcentricRadarGroup,
         deleteRadarZone,
+        createTitikRujukan,
+        updateTitikRujukan,
+        deleteTitikRujukan,
         createOfficerAccount,
         logout,
       }}

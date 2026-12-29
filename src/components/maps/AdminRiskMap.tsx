@@ -4,10 +4,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
+import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
+import { buildGoogleMapsPinUrl } from "@/lib/geo/osrmRoute";
 import type {
   JakartaRiskProperties,
   LokasiPetugas,
   OfficerTrackingState,
+  TitikRujukan,
   ZonaRisiko,
 } from "@/types/database";
 import {
@@ -45,16 +48,35 @@ export interface MapFlyTarget {
   seq: number;
 }
 
+export interface ActiveHospitalRoute {
+  officerId: string;
+  officerName: string;
+  kategori: "rs_pemerintah" | "rs_swasta";
+  hospital: TitikRujukan;
+  fromLat: number;
+  fromLng: number;
+  coordinates: [number, number][];
+  distanceMeters: number;
+  durationSeconds: number;
+  fallback: boolean;
+}
+
 interface AdminRiskMapProps {
   officers: OfficerTrackingState[];
   radarZones: ZonaRisiko[];
+  titikRujukan: TitikRujukan[];
   showRiskLayer: boolean;
   showRadarLayer: boolean;
+  showGovHospitalLayer: boolean;
+  showPrivateHospitalLayer: boolean;
+  showClinicLayer: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
   routeOfficerId: string | null;
   routePoints: LokasiPetugas[];
+  activeHospitalRoute: ActiveHospitalRoute | null;
   isPickingRadar: boolean;
+  isPlottingRujukan: boolean;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
   is3D: boolean;
@@ -63,6 +85,13 @@ interface AdminRiskMapProps {
   onAutoRotateChange: (active: boolean) => void;
   onSelectOfficer: (officerId: string) => void;
   onPickRadarCoord: (lat: number, lng: number) => void;
+  onPickPlotCoord: (lat: number, lng: number) => void;
+  onEditRujukan: (item: TitikRujukan) => void;
+  onDeleteRujukan: (item: TitikRujukan) => void;
+  onRequestHospitalRoute: (
+    officerId: string,
+    kategori: "rs_pemerintah" | "rs_swasta"
+  ) => void;
 }
 
 function formatWibTime(iso: string) {
@@ -117,13 +146,19 @@ function applyDark3DTheme(map: maplibregl.Map) {
 export default function AdminRiskMap({
   officers,
   radarZones,
+  titikRujukan,
   showRiskLayer,
   showRadarLayer,
+  showGovHospitalLayer,
+  showPrivateHospitalLayer,
+  showClinicLayer,
   basemap,
   selectedOfficerId,
   routeOfficerId,
   routePoints,
+  activeHospitalRoute,
   isPickingRadar,
+  isPlottingRujukan,
   draftRadar,
   flyTarget,
   is3D,
@@ -132,6 +167,10 @@ export default function AdminRiskMap({
   onAutoRotateChange,
   onSelectOfficer,
   onPickRadarCoord,
+  onPickPlotCoord,
+  onEditRujukan,
+  onDeleteRujukan,
+  onRequestHospitalRoute,
 }: AdminRiskMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -153,13 +192,25 @@ export default function AdminRiskMap({
   showRiskLayerRef.current = showRiskLayer;
 
   const isPickingRadarRef = useRef(isPickingRadar);
+  const isPlottingRujukanRef = useRef(isPlottingRujukan);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
+  const onPickPlotCoordRef = useRef(onPickPlotCoord);
+  const onEditRujukanRef = useRef(onEditRujukan);
+  const onDeleteRujukanRef = useRef(onDeleteRujukan);
+  const onRequestHospitalRouteRef = useRef(onRequestHospitalRoute);
   const onSelectOfficerRef = useRef(onSelectOfficer);
   const onAutoRotateChangeRef = useRef(onAutoRotateChange);
+  const titikRujukanRef = useRef(titikRujukan);
   isPickingRadarRef.current = isPickingRadar;
+  isPlottingRujukanRef.current = isPlottingRujukan;
   onPickRadarCoordRef.current = onPickRadarCoord;
+  onPickPlotCoordRef.current = onPickPlotCoord;
+  onEditRujukanRef.current = onEditRujukan;
+  onDeleteRujukanRef.current = onDeleteRujukan;
+  onRequestHospitalRouteRef.current = onRequestHospitalRoute;
   onSelectOfficerRef.current = onSelectOfficer;
   onAutoRotateChangeRef.current = onAutoRotateChange;
+  titikRujukanRef.current = titikRujukan;
 
   const [styleRevision, setStyleRevision] = useState(0);
   const is3DRef = useRef(is3D);
@@ -207,6 +258,8 @@ export default function AdminRiskMap({
     map.on("click", (e) => {
       if (isPickingRadarRef.current) {
         onPickRadarCoordRef.current(e.lngLat.lat, e.lngLat.lng);
+      } else if (isPlottingRujukanRef.current) {
+        onPickPlotCoordRef.current(e.lngLat.lat, e.lngLat.lng);
       }
     });
 
@@ -386,6 +439,201 @@ export default function AdminRiskMap({
             "line-opacity": 0.9,
             "line-dasharray": [2, 1.5],
           },
+        });
+      }
+
+      // OSRM Active Hospital Route Source + Layers
+      if (!map.getSource("active-route-source")) {
+        map.addSource("active-route-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "active-route-casing",
+          type: "line",
+          source: "active-route-source",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "#090d14",
+            "line-width": 8,
+            "line-opacity": 0.9,
+          },
+        });
+        map.addLayer({
+          id: "active-route-line",
+          type: "line",
+          source: "active-route-source",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": ["coalesce", ["get", "_color"], "#0EA5E9"],
+            "line-width": 4.5,
+            "line-opacity": 0.98,
+          },
+        });
+      }
+
+      // Titik Rujukan (RS Pemerintah, RS Swasta, Puskesmas, Klinik) Source + Layers
+      if (!map.getSource("titik-rujukan-source")) {
+        map.addSource("titik-rujukan-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "titik-rujukan-circle",
+          type: "circle",
+          source: "titik-rujukan-source",
+          paint: {
+            "circle-radius": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              4.5,
+              14,
+              7,
+              17,
+              9.5,
+            ],
+            "circle-color": [
+              "match",
+              ["get", "kategori"],
+              "rs_pemerintah",
+              "#0EA5E9",
+              "rs_swasta",
+              "#F59E0B",
+              "#10B981",
+            ],
+            "circle-stroke-width": 2,
+            "circle-stroke-color": "#ffffff",
+            "circle-opacity": 0.95,
+          },
+        });
+        map.addLayer({
+          id: "titik-rujukan-label",
+          type: "symbol",
+          source: "titik-rujukan-source",
+          minzoom: 13.5,
+          layout: {
+            "text-field": ["get", "nama"],
+            "text-size": 11,
+            "text-offset": [0, 1.35],
+            "text-anchor": "top",
+            "text-max-width": 12,
+          },
+          paint: {
+            "text-color": "#f4f4f5",
+            "text-halo-color": "#090d14",
+            "text-halo-width": 1.5,
+          },
+        });
+
+        map.on("click", "titik-rujukan-circle", (e) => {
+          if (isPickingRadarRef.current || isPlottingRujukanRef.current) return;
+          const feature = e.features?.[0];
+          const props = feature?.properties as
+            | {
+                id?: string;
+                nama?: string;
+                kategori?: string;
+                telepon?: string;
+                alamat?: string;
+                keterangan?: string;
+                lat?: number;
+                lng?: number;
+              }
+            | undefined;
+          if (!props?.id) return;
+
+          const item = titikRujukanRef.current.find((r) => r.id === props.id);
+          if (!item) return;
+
+          const katLabel =
+            item.kategori === "rs_pemerintah"
+              ? "RS Pemerintah"
+              : item.kategori === "rs_swasta"
+                ? "RS Swasta"
+                : item.kategori === "puskesmas"
+                  ? "Puskesmas"
+                  : item.kategori === "klinik"
+                    ? "Klinik"
+                    : item.kategori === "posko"
+                      ? "Pos Kesehatan"
+                      : "Faskes Lainnya";
+
+          const katColor =
+            item.kategori === "rs_pemerintah"
+              ? "#0284c7"
+              : item.kategori === "rs_swasta"
+                ? "#d97706"
+                : "#059669";
+
+          const gmapsUrl = buildGoogleMapsPinUrl(item.lat, item.lng);
+          const popupEl = document.createElement("div");
+          popupEl.style.cssText =
+            "min-width:225px;max-width:270px;font-size:12px;color:#18181b;line-height:1.4;";
+          popupEl.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+              <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#fff;background:${katColor};">
+                ${escapeHtml(katLabel)}
+              </span>
+            </div>
+            <div style="font-weight:700;font-size:13px;color:#09090b;">${escapeHtml(item.nama)}</div>
+            ${
+              item.telepon
+                ? `<div style="margin-top:4px;color:#0f172a;"><b>Telp:</b> <a href="tel:${escapeHtml(item.telepon)}" style="color:#0284c7;text-decoration:underline;">${escapeHtml(item.telepon)}</a></div>`
+                : ""
+            }
+            ${
+              item.alamat
+                ? `<div style="margin-top:3px;color:#52525b;">${escapeHtml(item.alamat)}</div>`
+                : ""
+            }
+            ${
+              item.keterangan
+                ? `<div style="margin-top:3px;font-size:11px;color:#71717a;">${escapeHtml(item.keterangan)}</div>`
+                : ""
+            }
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+              <button type="button" data-action="edit" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:600;cursor:pointer;">Edit</button>
+              <button type="button" data-action="delete" style="padding:5px 8px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:600;cursor:pointer;">Hapus</button>
+              <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" style="width:100%;text-align:center;padding:5px 8px;border-radius:6px;background:#0ea5e9;color:#ffffff;font-size:11px;font-weight:700;text-decoration:none;">Buka Google Maps</a>
+            </div>
+          `;
+
+          const popup = new maplibregl.Popup({ offset: 14 })
+            .setLngLat([item.lng, item.lat])
+            .setDOMContent(popupEl)
+            .addTo(map);
+
+          popupEl
+            .querySelector('[data-action="edit"]')
+            ?.addEventListener("click", () => {
+              popup.remove();
+              onEditRujukanRef.current(item);
+            });
+          popupEl
+            .querySelector('[data-action="delete"]')
+            ?.addEventListener("click", () => {
+              popup.remove();
+              onDeleteRujukanRef.current(item);
+            });
+        });
+
+        map.on("mouseenter", "titik-rujukan-circle", () => {
+          if (!isPickingRadarRef.current && !isPlottingRujukanRef.current) {
+            map.getCanvas().style.cursor = "pointer";
+          }
+        });
+        map.on("mouseleave", "titik-rujukan-circle", () => {
+          if (!isPickingRadarRef.current && !isPlottingRujukanRef.current) {
+            map.getCanvas().style.cursor = "";
+          }
         });
       }
 
@@ -600,11 +848,20 @@ export default function AdminRiskMap({
       const isSelected = selectedOfficerId === profile.id;
       const sig = `${profile.nama_lengkap}|${Math.round(latestLocation.kecepatan_kmh)}|${isSelected ? 1 : 0}|${gpsLive ? 1 : 0}`;
 
+      const nearest = getNearestHospitals(
+        latestLocation.latitude,
+        latestLocation.longitude,
+        titikRujukan,
+        1
+      );
+      const nearestGov = nearest.pemerintah[0] ?? null;
+      const nearestPriv = nearest.swasta[0] ?? null;
+
       const popupHtml = `
-        <div style="min-width:205px;font-size:12px;color:#18181b;">
-          <div style="font-weight:700;color:#09090b;">${profile.nama_lengkap}</div>
+        <div style="min-width:230px;max-width:270px;font-size:12px;color:#18181b;line-height:1.4;">
+          <div style="font-weight:700;color:#09090b;">${escapeHtml(profile.nama_lengkap)}</div>
           <div style="margin-top:2px;color:#52525b;">
-            Unit: <b>${profile.unit_tim}</b> •
+            Unit: <b>${escapeHtml(profile.unit_tim)}</b> •
             <span style="font-weight:600;color:${gpsLive ? "#047857" : "#71717a"};">
               ${gpsLive ? "GPS Online" : "Standby / HP Terkunci"}
             </span>
@@ -614,8 +871,52 @@ export default function AdminRiskMap({
             <div>Koordinat: ${latestLocation.latitude.toFixed(5)}, ${latestLocation.longitude.toFixed(5)}</div>
             <div>Update: ${formatWibTime(latestLocation.updated_at)} WIB</div>
           </div>
+          ${
+            nearestGov || nearestPriv
+              ? `<div style="margin-top:7px;padding-top:7px;border-top:1px solid #e4e4e7;font-size:11px;">
+                  ${
+                    nearestGov
+                      ? `<div style="margin-bottom:4px;">
+                          <span style="font-weight:700;color:#0284c7;">RS Pem Terdekat:</span>
+                          <div style="font-weight:600;color:#09090b;">${escapeHtml(nearestGov.hospital.nama)} (${formatDistanceKm(nearestGov.distanceMeters)})</div>
+                          ${nearestGov.hospital.telepon ? `<div style="color:#52525b;">Telp: ${escapeHtml(nearestGov.hospital.telepon)}</div>` : ""}
+                        </div>`
+                      : ""
+                  }
+                  ${
+                    nearestPriv
+                      ? `<div>
+                          <span style="font-weight:700;color:#d97706;">RS Swasta Terdekat:</span>
+                          <div style="font-weight:600;color:#09090b;">${escapeHtml(nearestPriv.hospital.nama)} (${formatDistanceKm(nearestPriv.distanceMeters)})</div>
+                          ${nearestPriv.hospital.telepon ? `<div style="color:#52525b;">Telp: ${escapeHtml(nearestPriv.hospital.telepon)}</div>` : ""}
+                        </div>`
+                      : ""
+                  }
+                </div>`
+              : ""
+          }
+          <div style="display:flex;gap:6px;margin-top:8px;">
+            <button type="button" data-route-cat="rs_pemerintah" data-officer-id="${profile.id}" style="flex:1;padding:5px 6px;border-radius:6px;border:none;background:#0ea5e9;color:#ffffff;font-size:11px;font-weight:700;cursor:pointer;">Rute RS Pem</button>
+            <button type="button" data-route-cat="rs_swasta" data-officer-id="${profile.id}" style="flex:1;padding:5px 6px;border-radius:6px;border:none;background:#f59e0b;color:#18181b;font-size:11px;font-weight:700;cursor:pointer;">Rute RS Swasta</button>
+          </div>
         </div>
       `;
+
+      const bindPopupButtons = (popupInstance: maplibregl.Popup) => {
+        const el = popupInstance.getElement();
+        if (!el) return;
+        el.querySelectorAll<HTMLButtonElement>("button[data-route-cat]").forEach(
+          (btn) => {
+            btn.onclick = () => {
+              const cat = btn.dataset.routeCat as "rs_pemerintah" | "rs_swasta";
+              const oId = btn.dataset.officerId;
+              if (oId && (cat === "rs_pemerintah" || cat === "rs_swasta")) {
+                onRequestHospitalRouteRef.current(oId, cat);
+              }
+            };
+          }
+        );
+      };
 
       const existing = officerMarkersRef.current.get(profile.id);
       const targetLng = latestLocation.longitude;
@@ -632,6 +933,7 @@ export default function AdminRiskMap({
         el.addEventListener("click", () => onSelectOfficerRef.current(profile.id));
 
         const popup = new maplibregl.Popup({ offset: 26 }).setHTML(popupHtml);
+        popup.on("open", () => bindPopupButtons(popup));
         const marker = new maplibregl.Marker({ element: el, anchor: "center" })
           .setLngLat([targetLng, targetLat])
           .setPopup(popup)
@@ -654,7 +956,13 @@ export default function AdminRiskMap({
           });
           existing.lastSig = sig;
         }
-        existing.marker.getPopup()?.setHTML(popupHtml);
+        const existingPopup = existing.marker.getPopup();
+        if (existingPopup) {
+          existingPopup.setHTML(popupHtml);
+          if (existingPopup.isOpen()) {
+            bindPopupButtons(existingPopup);
+          }
+        }
 
         const [startLng, startLat] = existing.pos;
         const dLng = targetLng - startLng;
@@ -680,7 +988,7 @@ export default function AdminRiskMap({
         }
       }
     }
-  }, [officers, selectedOfficerId, nowMs]);
+  }, [officers, selectedOfficerId, nowMs, titikRujukan]);
 
   // Fly-to target
   useEffect(() => {
@@ -755,8 +1063,101 @@ export default function AdminRiskMap({
     return () => cancelAnimationFrame(rafId);
   }, [autoRotate]);
 
+  // Sync Titik Rujukan GeoJSON layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const src = map.getSource("titik-rujukan-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    const features = titikRujukan
+      .filter((item) => {
+        if (!item.is_valid_coord) return false;
+        if (item.kategori === "rs_pemerintah") return showGovHospitalLayer;
+        if (item.kategori === "rs_swasta") return showPrivateHospitalLayer;
+        return showClinicLayer;
+      })
+      .map((item) => ({
+        type: "Feature" as const,
+        geometry: {
+          type: "Point" as const,
+          coordinates: [item.lng, item.lat] as [number, number],
+        },
+        properties: {
+          id: item.id,
+          nama: item.nama,
+          kategori: item.kategori,
+          telepon: item.telepon ?? "",
+          alamat: item.alamat ?? "",
+          keterangan: item.keterangan ?? "",
+          lat: item.lat,
+          lng: item.lng,
+        },
+      }));
+
+    src.setData({ type: "FeatureCollection", features });
+  }, [
+    titikRujukan,
+    showGovHospitalLayer,
+    showPrivateHospitalLayer,
+    showClinicLayer,
+    styleRevision,
+  ]);
+
+  // Sync OSRM Active Hospital Route GeoJSON + fitBounds
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const src = map.getSource("active-route-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!activeHospitalRoute || activeHospitalRoute.coordinates.length < 2) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    const color =
+      activeHospitalRoute.kategori === "rs_pemerintah" ? "#0EA5E9" : "#F59E0B";
+
+    src.setData({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: activeHospitalRoute.coordinates,
+          },
+          properties: {
+            _color: color,
+          },
+        },
+      ],
+    });
+
+    const bounds = new maplibregl.LngLatBounds();
+    for (const coord of activeHospitalRoute.coordinates) {
+      bounds.extend(coord);
+    }
+    if (!bounds.isEmpty()) {
+      map.fitBounds(bounds, {
+        padding: { top: 96, bottom: 140, left: 60, right: 60 },
+        maxZoom: 15.5,
+        duration: 900,
+      });
+    }
+  }, [activeHospitalRoute, styleRevision]);
+
   return (
-    <div className={`relative h-full w-full ${isPickingRadar ? "cursor-crosshair" : ""}`}>
+    <div
+      className={`relative h-full w-full ${
+        isPickingRadar || isPlottingRujukan ? "cursor-crosshair" : ""
+      }`}
+    >
       <div ref={containerRef} className="h-full w-full" />
     </div>
   );

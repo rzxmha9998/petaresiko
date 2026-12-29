@@ -79,3 +79,26 @@ export interface JakartaRiskProperties {
   kerentanan: string;
   deskripsi: string;
 }
+
+export type TitikRujukanKategori =
+  | "rs_pemerintah"
+  | "rs_swasta"
+  | "puskesmas"
+  | "klinik"
+  | "posko"
+  | "lainnya";
+
+export interface TitikRujukan {
+  id: string;
+  nama: string;
+  kategori: TitikRujukanKategori;
+  telepon?: string | null;
+  alamat?: string | null;
+  keterangan?: string | null;
+  lat: number;
+  lng: number;
+  is_valid_coord: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
