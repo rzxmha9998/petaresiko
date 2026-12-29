@@ -68,6 +68,12 @@ interface AdminContextValue {
   createTitikRujukan: (input: TitikRujukanInput) => Promise<TitikRujukan>;
   updateTitikRujukan: (id: string, input: Partial<TitikRujukanInput>) => Promise<TitikRujukan>;
   deleteTitikRujukan: (id: string) => Promise<void>;
+  syncRsDinkes: () => Promise<{
+    total: number;
+    rsPemerintah: number;
+    rsSwasta: number;
+    rejected: number;
+  }>;
   createOfficerAccount: (input: {
     nama: string;
     email: string;
@@ -517,6 +523,31 @@ export function AdminProvider({
     setTitikRujukan((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  const syncRsDinkes = useCallback(async () => {
+    const res = await fetch("/api/admin/sync-rs-dinkes", {
+      method: "POST",
+      headers: { Accept: "application/json" },
+    });
+    const data = (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      total?: number;
+      rsPemerintah?: number;
+      rsSwasta?: number;
+      rejected?: number;
+    };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "Gagal menyinkronkan data RS Dinkes.");
+    }
+    await refreshAll();
+    return {
+      total: Number(data.total ?? 0),
+      rsPemerintah: Number(data.rsPemerintah ?? 0),
+      rsSwasta: Number(data.rsSwasta ?? 0),
+      rejected: Number(data.rejected ?? 0),
+    };
+  }, [refreshAll]);
+
   return (
     <AdminContext.Provider
       value={{
@@ -540,6 +571,7 @@ export function AdminProvider({
         createTitikRujukan,
         updateTitikRujukan,
         deleteTitikRujukan,
+        syncRsDinkes,
         createOfficerAccount,
         logout,
       }}

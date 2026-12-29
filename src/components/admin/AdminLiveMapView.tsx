@@ -19,6 +19,7 @@ import {
   Phone,
   Plus,
   Radar,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Route,
@@ -95,6 +96,7 @@ export default function AdminLiveMapView() {
     createTitikRujukan,
     updateTitikRujukan,
     deleteTitikRujukan,
+    syncRsDinkes,
   } = useAdminData();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -127,6 +129,11 @@ export default function AdminLiveMapView() {
   const [editingRujukan, setEditingRujukan] = useState<TitikRujukan | null>(null);
   const [savingRujukan, setSavingRujukan] = useState(false);
   const [rujukanError, setRujukanError] = useState<string | null>(null);
+  const [syncingDinkes, setSyncingDinkes] = useState(false);
+  const [syncDinkesStatus, setSyncDinkesStatus] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
   const [rujukanForm, setRujukanForm] = useState<{
     nama: string;
     kategori: TitikRujukanKategori;
@@ -426,6 +433,44 @@ export default function AdminLiveMapView() {
 
   const handleToggleTraffic = () => {
     setShowTraffic((prev) => !prev);
+  };
+
+  const govRsCount = useMemo(
+    () =>
+      titikRujukan.filter(
+        (r) => r.kategori === "rs_pemerintah" && r.is_valid_coord
+      ).length,
+    [titikRujukan]
+  );
+
+  const privRsCount = useMemo(
+    () =>
+      titikRujukan.filter(
+        (r) => r.kategori === "rs_swasta" && r.is_valid_coord
+      ).length,
+    [titikRujukan]
+  );
+
+  const handleSyncRsDinkes = async () => {
+    setSyncingDinkes(true);
+    setSyncDinkesStatus(null);
+    try {
+      const res = await syncRsDinkes();
+      setSyncDinkesStatus({
+        type: "success",
+        text: `Sinkronisasi Dinkes DKI berhasil: ${res.rsPemerintah} RS Pemerintah & ${res.rsSwasta} RS Swasta dimuat (Total ${res.total}).`,
+      });
+    } catch (err) {
+      setSyncDinkesStatus({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Gagal menyinkronkan data RS Dinkes.",
+      });
+    } finally {
+      setSyncingDinkes(false);
+    }
   };
 
   return (
@@ -1193,6 +1238,50 @@ export default function AdminLiveMapView() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Footer Sinkronisasi Data RS Resmi Dinkes DKI */}
+          <div className="border-t border-zinc-800 bg-[#0b0e14] p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] text-zinc-400">
+                <div className="font-semibold text-zinc-200">Data RS Dinkes DKI</div>
+                <div>
+                  <span className="text-sky-400">{govRsCount}</span> RS Pem •{" "}
+                  <span className="text-amber-400">{privRsCount}</span> RS Swasta
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={syncingDinkes}
+                onClick={() => void handleSyncRsDinkes()}
+                className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+                title="Ambil & validasi ulang data Rumah Sakit resmi dari Dinkes DKI Jakarta"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${syncingDinkes ? "animate-spin" : ""}`}
+                />
+                <span>{syncingDinkes ? "Menyinkronkan..." : "Sync RS Dinkes"}</span>
+              </button>
+            </div>
+            {syncDinkesStatus && (
+              <div
+                className={`mt-2 flex items-start justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  syncDinkesStatus.type === "success"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                    : "border-red-500/40 bg-red-500/10 text-red-300"
+                }`}
+              >
+                <span>{syncDinkesStatus.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setSyncDinkesStatus(null)}
+                  className="shrink-0 cursor-pointer text-zinc-400 hover:text-white"
+                  aria-label="Tutup status sinkronisasi"
+                >
+                  <X className="h-3 w-3" />
+                </button>
               </div>
             )}
           </div>
