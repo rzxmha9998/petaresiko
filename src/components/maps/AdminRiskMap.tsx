@@ -32,6 +32,69 @@ import {
   formatZoneRadiusSummary,
 } from "./zoneGeometry";
 
+function registerRujukanMapIcons(map: maplibregl.Map) {
+  const loadPng = (id: string, url: string) => {
+    if (map.hasImage(id)) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (!map.hasImage(id)) {
+        map.addImage(id, img);
+      }
+    };
+    img.src = url;
+  };
+
+  const loadSvg = (id: string, svgMarkup: string, size = 96) => {
+    if (map.hasImage(id)) return;
+    const img = new Image(size, size);
+    img.onload = () => {
+      if (map.hasImage(id)) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, size, size);
+      map.addImage(id, ctx.getImageData(0, 0, size, size));
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+  };
+
+  // Logo resmi Puskesmas (background putih sudah dihapus)
+  loadPng("icon-puskesmas", "/icons/puskesmas-logo.png");
+
+  // Badge RS Pemerintah (Biru Langit / Cyan dengan salib putih & H)
+  loadSvg(
+    "icon-rs-pemerintah",
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+      <circle cx="48" cy="48" r="42" fill="#0284c7" stroke="#ffffff" stroke-width="6"/>
+      <rect x="41" y="23" width="14" height="50" rx="3" fill="#ffffff"/>
+      <rect x="23" y="41" width="50" height="14" rx="3" fill="#ffffff"/>
+    </svg>`
+  );
+
+  // Badge RS Swasta (Amber / Oranye dengan salib putih)
+  loadSvg(
+    "icon-rs-swasta",
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+      <circle cx="48" cy="48" r="42" fill="#d97706" stroke="#ffffff" stroke-width="6"/>
+      <rect x="41" y="23" width="14" height="50" rx="3" fill="#ffffff"/>
+      <rect x="23" y="41" width="50" height="14" rx="3" fill="#ffffff"/>
+    </svg>`
+  );
+
+  // Badge Klinik / Posko / Lainnya (Emerald dengan ikon plus)
+  loadSvg(
+    "icon-klinik",
+    `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
+      <rect x="10" y="10" width="76" height="76" rx="22" fill="#059669" stroke="#ffffff" stroke-width="6"/>
+      <rect x="42" y="26" width="12" height="44" rx="3" fill="#ffffff"/>
+      <rect x="26" y="42" width="44" height="12" rx="3" fill="#ffffff"/>
+    </svg>`
+  );
+}
+
 export interface DraftRadarState {
   latitude: number | null;
   longitude: number | null;
@@ -275,6 +338,7 @@ export default function AdminRiskMap({
 
     const onStyleLoad = () => {
       styleReadyRef.current = true;
+      registerRujukanMapIcons(map);
       if (currentBasemapRef.current === "dark") {
         applyDark3DTheme(map);
       }
@@ -485,33 +549,34 @@ export default function AdminRiskMap({
           data: { type: "FeatureCollection", features: [] },
         });
         map.addLayer({
-          id: "titik-rujukan-circle",
-          type: "circle",
+          id: "titik-rujukan-icon",
+          type: "symbol",
           source: "titik-rujukan-source",
-          paint: {
-            "circle-radius": [
+          layout: {
+            "icon-image": [
+              "match",
+              ["get", "kategori"],
+              "puskesmas",
+              "icon-puskesmas",
+              "rs_pemerintah",
+              "icon-rs-pemerintah",
+              "rs_swasta",
+              "icon-rs-swasta",
+              "icon-klinik",
+            ],
+            "icon-size": [
               "interpolate",
               ["linear"],
               ["zoom"],
               10,
-              4.5,
+              0.24,
               14,
-              7,
+              0.34,
               17,
-              9.5,
+              0.44,
             ],
-            "circle-color": [
-              "match",
-              ["get", "kategori"],
-              "rs_pemerintah",
-              "#0EA5E9",
-              "rs_swasta",
-              "#F59E0B",
-              "#10B981",
-            ],
-            "circle-stroke-width": 2,
-            "circle-stroke-color": "#ffffff",
-            "circle-opacity": 0.95,
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": false,
           },
         });
         map.addLayer({
@@ -533,7 +598,7 @@ export default function AdminRiskMap({
           },
         });
 
-        map.on("click", "titik-rujukan-circle", (e) => {
+        map.on("click", "titik-rujukan-icon", (e) => {
           if (isPickingRadarRef.current || isPlottingRujukanRef.current) return;
           const feature = e.features?.[0];
           const props = feature?.properties as
@@ -625,12 +690,12 @@ export default function AdminRiskMap({
             });
         });
 
-        map.on("mouseenter", "titik-rujukan-circle", () => {
+        map.on("mouseenter", "titik-rujukan-icon", () => {
           if (!isPickingRadarRef.current && !isPlottingRujukanRef.current) {
             map.getCanvas().style.cursor = "pointer";
           }
         });
-        map.on("mouseleave", "titik-rujukan-circle", () => {
+        map.on("mouseleave", "titik-rujukan-icon", () => {
           if (!isPickingRadarRef.current && !isPlottingRujukanRef.current) {
             map.getCanvas().style.cursor = "";
           }
