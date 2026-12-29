@@ -1069,10 +1069,17 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                       ),
                       Expanded(
                         child: _TelemetryItem(
-                          label: 'AKURASI GPS',
+                          label: 'AKURASI',
                           value: tel.accuracyMeters != null
                               ? '± ${tel.accuracyMeters!.round()} m'
                               : '—',
+                        ),
+                      ),
+                      Expanded(
+                        child: _TelemetryItem(
+                          label: 'TERAKHIR KIRIM',
+                          value: formatWibTime(tel.lastSentAt)
+                              .replaceAll(' WIB', ''),
                         ),
                       ),
                     ],

@@ -53,12 +53,13 @@ class GpsTrackingService {
   static const double minMoveMeters = 5.0;
   static const double historyInsertMoveMeters = 25.0;
   static const double maxAccuracyMeters = 50.0;
-  static const int heartbeatRefreshMs = 30000;
+  static const int heartbeatRefreshMs = 20000;
 
   final SupabaseClient _supabase;
   final String _officerId;
 
   StreamSubscription<Position>? _positionSub;
+  Timer? _heartbeatTimer;
   DateTime? _lastSendTime;
   DateTime? _lastHeartbeatTime;
   double? _lastLat;
@@ -105,28 +106,88 @@ class GpsTrackingService {
       return false;
     }
 
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
-      telemetry.value = telemetry.value.copyWith(
-        status: TrackingStateStatus.denied,
-        errorMessage:
-            'Izin lokasi ditolak. Aktifkan "Selalu Izinkan" di pengaturan aplikasi.',
-      );
-      return false;
-    }
-
     if (!kIsWeb && Platform.isAndroid) {
+      // 1. Izin notifikasi (wajib di Android 13+ agar Foreground Service tampil)
       await Permission.notification.request();
-      if (permission == LocationPermission.whileInUse) {
+
+      // 2. Izin lokasi saat digunakan
+      var whenInUse = await Permission.locationWhenInUse.status;
+      if (!whenInUse.isGranted) {
+        whenInUse = await Permission.locationWhenInUse.request();
+      }
+      if (!whenInUse.isGranted) {
+        telemetry.value = telemetry.value.copyWith(
+          status: TrackingStateStatus.denied,
+          errorMessage:
+              'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan aplikasi.',
+        );
+        return false;
+      }
+
+      // 3. Izin lokasi sepanjang waktu (wajib agar tetap aktif saat layar terkunci)
+      final always = await Permission.locationAlways.status;
+      if (!always.isGranted) {
         await Permission.locationAlways.request();
+      }
+
+      // 4. Abaikan optimasi baterai agar OS tidak membekukan Foreground Service
+      final batteryIgnored =
+          await Permission.ignoreBatteryOptimizations.isGranted;
+      if (!batteryIgnored) {
+        await Permission.ignoreBatteryOptimizations.request();
+      }
+    } else {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        telemetry.value = telemetry.value.copyWith(
+          status: TrackingStateStatus.denied,
+          errorMessage:
+              'Izin lokasi ditolak. Aktifkan "Selalu Izinkan" di pengaturan aplikasi.',
+        );
+        return false;
       }
     }
 
     return true;
+  }
+
+  Future<void> _sendHeartbeat() async {
+    final now = DateTime.now();
+    final sinceHb = _lastHeartbeatTime == null
+        ? heartbeatRefreshMs
+        : now.difference(_lastHeartbeatTime!).inMilliseconds;
+    if (sinceHb < heartbeatRefreshMs) return;
+
+    _lastHeartbeatTime = now;
+    final hbIso = now.toUtc().toIso8601String();
+    final hasPrev = _lastLat != null && _lastLng != null;
+
+    try {
+      await Future.wait([
+        _supabase
+            .from('profiles')
+            .update({'is_online': true, 'last_seen': hbIso})
+            .eq('id', _officerId),
+        if (hasPrev)
+          _supabase
+              .from('officer_live_positions')
+              .update({'updated_at': hbIso})
+              .eq('petugas_id', _officerId),
+      ]);
+      telemetry.value = telemetry.value.copyWith(
+        lastSentAt: now,
+        errorMessage: null,
+      );
+    } catch (err) {
+      debugPrint('[GPS Heartbeat Error] $err');
+      telemetry.value = telemetry.value.copyWith(
+        errorMessage: 'Heartbeat background gagal: $err',
+      );
+    }
   }
 
   Future<void> start() async {
@@ -139,13 +200,16 @@ class GpsTrackingService {
     late final LocationSettings locationSettings;
     if (!kIsWeb && Platform.isAndroid) {
       locationSettings = AndroidSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 0,
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 3,
         intervalDuration: const Duration(seconds: 3),
+        forceLocationManager: false,
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Peta Risiko PK3D — Pelacakan Aktif',
           notificationText: 'Mengirim lokasi petugas ke pusat komando',
+          notificationChannelName: 'Pelacakan GPS PK3D',
           enableWakeLock: true,
+          enableWifiLock: true,
           setOngoing: true,
         ),
       );
@@ -153,14 +217,14 @@ class GpsTrackingService {
       locationSettings = AppleSettings(
         accuracy: LocationAccuracy.bestForNavigation,
         activityType: ActivityType.automotiveNavigation,
-        distanceFilter: 0,
+        distanceFilter: 3,
         pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: true,
       );
     } else {
       locationSettings = const LocationSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
-        distanceFilter: 0,
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 3,
       );
     }
 
@@ -181,11 +245,18 @@ class GpsTrackingService {
     ).listen(
       (pos) => unawaited(_handlePosition(pos)),
       onError: (Object err) {
+        debugPrint('[GPS Stream Error] $err');
         telemetry.value = telemetry.value.copyWith(
           status: TrackingStateStatus.error,
           errorMessage: 'Gagal membaca GPS: $err',
         );
       },
+    );
+
+    // Heartbeat periodik tiap 20 detik agar status tetap Live saat diam/terkunci
+    _heartbeatTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => unawaited(_sendHeartbeat()),
     );
   }
 
@@ -204,32 +275,13 @@ class GpsTrackingService {
         ? _distanceMeters(_lastLat!, _lastLng!, pos.latitude, pos.longitude)
         : double.infinity;
 
-    // Jika diam (< 5m), kirim heartbeat ringan setiap 30 detik
+    // Jika diam (< 5m), kirim heartbeat ringan tanpa menulis titik duplikat
     if (!force && moved < minMoveMeters) {
-      final sinceHb = _lastHeartbeatTime == null
-          ? heartbeatRefreshMs
-          : now.difference(_lastHeartbeatTime!).inMilliseconds;
-      if (sinceHb >= heartbeatRefreshMs) {
-        _lastHeartbeatTime = now;
-        final hbIso = now.toUtc().toIso8601String();
-        await Future.wait([
-          _supabase
-              .from('profiles')
-              .update({'is_online': true, 'last_seen': hbIso})
-              .eq('id', _officerId),
-          if (hasPrev)
-            _supabase
-                .from('officer_live_positions')
-                .update({'updated_at': hbIso})
-                .eq('petugas_id', _officerId),
-        ]);
-        telemetry.value = telemetry.value.copyWith(
-          status: TrackingStateStatus.active,
-          accuracyMeters: acc,
-          lastSentAt: now,
-          errorMessage: null,
-        );
-      }
+      telemetry.value = telemetry.value.copyWith(
+        status: TrackingStateStatus.active,
+        accuracyMeters: acc,
+      );
+      await _sendHeartbeat();
       return;
     }
 
@@ -317,13 +369,16 @@ class GpsTrackingService {
     try {
       await Future.wait(writes);
     } catch (err) {
+      debugPrint('[GPS Supabase Upsert Error] $err');
       telemetry.value = telemetry.value.copyWith(
-        errorMessage: 'Gagal sinkron lokasi: $err',
+        errorMessage: 'Gagal kirim lokasi ke server: $err',
       );
     }
   }
 
   Future<void> stop({bool updateOffline = true}) async {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
     await _positionSub?.cancel();
     _positionSub = null;
     if (updateOffline) {
@@ -344,6 +399,7 @@ class GpsTrackingService {
   }
 
   void dispose() {
+    _heartbeatTimer?.cancel();
     unawaited(_positionSub?.cancel());
     telemetry.dispose();
   }
