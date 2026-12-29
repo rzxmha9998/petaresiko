@@ -2,22 +2,27 @@
 
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Building2,
   Compass,
   Crosshair,
   ExternalLink,
+  Eye,
+  Flag,
   Gauge,
   Globe,
   Layers,
   LocateFixed,
   MapPin,
+  Move,
   Navigation,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Phone,
   Plus,
+  Printer,
   Radar,
   RefreshCw,
   RotateCcw,
@@ -30,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { useAdminData } from "@/components/admin/AdminContext";
+import PlotingSummaryCard from "@/components/admin/PlotingSummaryCard";
 import ModalShell from "@/components/common/ModalShell";
 import type {
   ActiveHospitalRoute,
@@ -38,6 +44,11 @@ import type {
 } from "@/components/maps/AdminRiskMap";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
 import { isOfficerGpsLive } from "@/components/maps/officerIcon";
+import {
+  PLOTING_ASSET_CATALOG,
+  PLOTING_BADGE_COLORS,
+  getPlotingAssetMeta,
+} from "@/components/maps/plotingMarker";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import {
@@ -45,8 +56,11 @@ import {
   findBestRoadRoute,
 } from "@/lib/geo/osrmRoute";
 import type {
+  KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
+  PlotingItem,
+  PlotingItemTipe,
   TitikRujukan,
   TitikRujukanKategori,
 } from "@/types/database";
@@ -86,6 +100,8 @@ export default function AdminLiveMapView() {
     onlineOfficers,
     radarZones,
     titikRujukan,
+    kegiatanPlotingList,
+    plotingItems,
     nowMs,
     requestingLocId,
     requestOfficerLocation,
@@ -96,11 +112,18 @@ export default function AdminLiveMapView() {
     createTitikRujukan,
     updateTitikRujukan,
     deleteTitikRujukan,
+    createKegiatanPloting,
+    deleteKegiatanPloting,
+    createPlotingItem,
+    updatePlotingItem,
+    deletePlotingItem,
     syncRsDinkes,
   } = useAdminData();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<"petugas" | "radar">("petugas");
+  const [drawerTab, setDrawerTab] = useState<"petugas" | "ploting" | "radar">(
+    "petugas"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
 
@@ -110,6 +133,7 @@ export default function AdminLiveMapView() {
   const [showGovHospitalLayer, setShowGovHospitalLayer] = useState(true);
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
   const [showClinicLayer, setShowClinicLayer] = useState(false);
+  const [showPlotingLayer, setShowPlotingLayer] = useState(true);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -117,6 +141,81 @@ export default function AdminLiveMapView() {
     delta: number;
     seq: number;
   } | null>(null);
+
+  const mapViewportRef = useRef({
+    lat: JAKARTA_CENTER[0],
+    lng: JAKARTA_CENTER[1],
+    zoom: 15.5,
+  });
+
+  // Modul Ploting Kegiatan State
+  const [activeKegiatanId, setActiveKegiatanId] = useState<string | null>(null);
+  const [briefingMode, setBriefingMode] = useState(false);
+  const [plotPickerOpen, setPlotPickerOpen] = useState(false);
+  const [activePlotingType, setActivePlotingType] =
+    useState<PlotingItemTipe | null>(null);
+  const [movingPlotingItemId, setMovingPlotingItemId] = useState<string | null>(
+    null
+  );
+
+  const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
+  const [kegiatanNama, setKegiatanNama] = useState("");
+  const [kegiatanKeterangan, setKegiatanKeterangan] = useState("");
+  const [savingKegiatan, setSavingKegiatan] = useState(false);
+  const [kegiatanError, setKegiatanError] = useState<string | null>(null);
+
+  const [plotingItemModalOpen, setPlotingItemModalOpen] = useState(false);
+  const [editingPlotingItem, setEditingPlotingItem] =
+    useState<PlotingItem | null>(null);
+  const [savingPlotingItem, setSavingPlotingItem] = useState(false);
+  const [plotingItemError, setPlotingItemError] = useState<string | null>(null);
+  const [plotingQuickKegiatanName, setPlotingQuickKegiatanName] = useState("");
+  const [plotingForm, setPlotingForm] = useState<{
+    kegiatan_id: string;
+    tipe: PlotingItemTipe;
+    nama: string;
+    badge_color: string;
+    keterangan: string;
+    lat: number;
+    lng: number;
+    rotation: number;
+  }>({
+    kegiatan_id: "",
+    tipe: "tenda",
+    nama: "",
+    badge_color: "#0284C7",
+    keterangan: "",
+    lat: -6.195,
+    lng: 106.823,
+    rotation: 0,
+  });
+
+  useEffect(() => {
+    if (kegiatanPlotingList.length === 0) {
+      if (activeKegiatanId !== null) setActiveKegiatanId(null);
+      return;
+    }
+    if (
+      !activeKegiatanId ||
+      !kegiatanPlotingList.some((k) => k.id === activeKegiatanId)
+    ) {
+      setActiveKegiatanId(kegiatanPlotingList[0].id);
+    }
+  }, [kegiatanPlotingList, activeKegiatanId]);
+
+  const activeKegiatan: KegiatanPloting | null = useMemo(
+    () =>
+      kegiatanPlotingList.find((k) => k.id === activeKegiatanId) ?? null,
+    [kegiatanPlotingList, activeKegiatanId]
+  );
+
+  const activePlotingItems = useMemo(
+    () =>
+      activeKegiatan
+        ? plotingItems.filter((item) => item.kegiatan_id === activeKegiatan.id)
+        : [],
+    [plotingItems, activeKegiatan]
+  );
 
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const [routeOfficerId, setRouteOfficerId] = useState<string | null>(null);
@@ -473,6 +572,234 @@ export default function AdminLiveMapView() {
     }
   };
 
+  // --- Handlers Modul Ploting Kegiatan ---
+  const handleFocusKegiatan = (kegiatan: KegiatanPloting) => {
+    const items = plotingItems.filter((i) => i.kegiatan_id === kegiatan.id);
+    if (kegiatan.center_lat && kegiatan.center_lng) {
+      setFlyTarget({
+        lat: kegiatan.center_lat,
+        lng: kegiatan.center_lng,
+        zoom: kegiatan.zoom || 16,
+        seq: Date.now(),
+      });
+      return;
+    }
+    if (items.length > 0) {
+      const avgLat = items.reduce((sum, i) => sum + i.lat, 0) / items.length;
+      const avgLng = items.reduce((sum, i) => sum + i.lng, 0) / items.length;
+      setFlyTarget({
+        lat: avgLat,
+        lng: avgLng,
+        zoom: 16.5,
+        seq: Date.now(),
+      });
+    }
+  };
+
+  const handleOpenCreateKegiatan = () => {
+    setKegiatanNama("");
+    setKegiatanKeterangan("");
+    setKegiatanError(null);
+    setKegiatanModalOpen(true);
+  };
+
+  const handleSaveKegiatan = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!kegiatanNama.trim()) {
+      setKegiatanError("Nama kegiatan wajib diisi.");
+      return;
+    }
+    setSavingKegiatan(true);
+    setKegiatanError(null);
+    try {
+      const created = await createKegiatanPloting({
+        nama_kegiatan: kegiatanNama.trim().toUpperCase(),
+        keterangan: kegiatanKeterangan.trim() || null,
+        center_lat: Number(mapViewportRef.current.lat.toFixed(6)),
+        center_lng: Number(mapViewportRef.current.lng.toFixed(6)),
+        zoom: Number(mapViewportRef.current.zoom.toFixed(2)),
+      });
+      setActiveKegiatanId(created.id);
+      setShowPlotingLayer(true);
+      setDrawerOpen(true);
+      setDrawerTab("ploting");
+      setKegiatanModalOpen(false);
+    } catch (err) {
+      setKegiatanError(
+        err instanceof Error ? err.message : "Gagal membuat kegiatan ploting."
+      );
+    } finally {
+      setSavingKegiatan(false);
+    }
+  };
+
+  const handleDeleteKegiatan = async (kegiatan: KegiatanPloting) => {
+    if (
+      !window.confirm(
+        `Hapus kegiatan "PLOTING ${kegiatan.nama_kegiatan}" beserta seluruh titik item di dalamnya?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteKegiatanPloting(kegiatan.id);
+      setBriefingMode(false);
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal menghapus kegiatan ploting."
+      );
+    }
+  };
+
+  const handleSelectPlotingAssetType = (tipe: PlotingItemTipe) => {
+    setIsPickingRadar(false);
+    setIsPlottingRujukan(false);
+    setMovingPlotingItemId(null);
+    setActivePlotingType((prev) => (prev === tipe ? null : tipe));
+    setShowPlotingLayer(true);
+    setPlotPickerOpen(false);
+  };
+
+  const handlePickPlotingCoord = (lat: number, lng: number) => {
+    const tipe = activePlotingType ?? "tenda";
+    const meta = getPlotingAssetMeta(tipe);
+    setEditingPlotingItem(null);
+    setPlotingItemError(null);
+    setPlotingQuickKegiatanName("");
+    setPlotingForm({
+      kegiatan_id: activeKegiatanId ?? "",
+      tipe,
+      nama: tipe === "stage" ? "STAGE" : tipe === "vip" ? "AREA VIP" : "",
+      badge_color: meta.defaultColor,
+      keterangan: "",
+      lat: Number(lat.toFixed(6)),
+      lng: Number(lng.toFixed(6)),
+      rotation: tipe === "stage" ? -6 : 0,
+    });
+    setActivePlotingType(null);
+    setPlotingItemModalOpen(true);
+  };
+
+  const handleEditPlotingItem = (item: PlotingItem) => {
+    const meta = getPlotingAssetMeta(item.tipe);
+    setEditingPlotingItem(item);
+    setPlotingItemError(null);
+    setPlotingQuickKegiatanName("");
+    setPlotingForm({
+      kegiatan_id: item.kegiatan_id,
+      tipe: item.tipe,
+      nama: item.nama,
+      badge_color: item.badge_color || meta.defaultColor,
+      keterangan: item.keterangan ?? "",
+      lat: item.lat,
+      lng: item.lng,
+      rotation: item.rotation ?? 0,
+    });
+    setPlotingItemModalOpen(true);
+  };
+
+  const handleStartMovePlotingItem = (item: PlotingItem) => {
+    setIsPickingRadar(false);
+    setIsPlottingRujukan(false);
+    setActivePlotingType(null);
+    setPlotPickerOpen(false);
+    setMovingPlotingItemId(item.id);
+  };
+
+  const handleMovePlotingItemCoord = async (
+    id: string,
+    lat: number,
+    lng: number
+  ) => {
+    setMovingPlotingItemId(null);
+    try {
+      await updatePlotingItem(id, {
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+      });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal memindahkan posisi item."
+      );
+    }
+  };
+
+  const handleDeletePlotingItem = async (item: PlotingItem) => {
+    if (!window.confirm(`Hapus item ploting "${item.nama}"?`)) return;
+    try {
+      await deletePlotingItem(item.id);
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal menghapus item ploting."
+      );
+    }
+  };
+
+  const handleSavePlotingItem = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!plotingForm.nama.trim()) {
+      setPlotingItemError("Nama titik / label wajib diisi.");
+      return;
+    }
+
+    setSavingPlotingItem(true);
+    setPlotingItemError(null);
+    try {
+      let targetKegiatanId = plotingForm.kegiatan_id;
+      if (!targetKegiatanId) {
+        if (!plotingQuickKegiatanName.trim()) {
+          setPlotingItemError(
+            "Pilih kegiatan atau isi nama kegiatan baru (mis. BUNDARAN HI)."
+          );
+          setSavingPlotingItem(false);
+          return;
+        }
+        const createdKeg = await createKegiatanPloting({
+          nama_kegiatan: plotingQuickKegiatanName.trim().toUpperCase(),
+          center_lat: plotingForm.lat,
+          center_lng: plotingForm.lng,
+          zoom: Number(mapViewportRef.current.zoom.toFixed(2)),
+        });
+        targetKegiatanId = createdKeg.id;
+        setActiveKegiatanId(createdKeg.id);
+      }
+
+      if (editingPlotingItem) {
+        await updatePlotingItem(editingPlotingItem.id, {
+          kegiatan_id: targetKegiatanId,
+          tipe: plotingForm.tipe,
+          nama: plotingForm.nama.trim(),
+          badge_color: plotingForm.badge_color || null,
+          keterangan: plotingForm.keterangan.trim() || null,
+          lat: plotingForm.lat,
+          lng: plotingForm.lng,
+          rotation: plotingForm.rotation,
+        });
+      } else {
+        await createPlotingItem({
+          kegiatan_id: targetKegiatanId,
+          tipe: plotingForm.tipe,
+          nama: plotingForm.nama.trim(),
+          badge_color: plotingForm.badge_color || null,
+          keterangan: plotingForm.keterangan.trim() || null,
+          lat: plotingForm.lat,
+          lng: plotingForm.lng,
+          rotation: plotingForm.rotation,
+        });
+      }
+      setShowPlotingLayer(true);
+      setDrawerOpen(true);
+      setDrawerTab("ploting");
+      setPlotingItemModalOpen(false);
+    } catch (err) {
+      setPlotingItemError(
+        err instanceof Error ? err.message : "Gagal menyimpan item ploting."
+      );
+    } finally {
+      setSavingPlotingItem(false);
+    }
+  };
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#090b0f]">
       {/* Full-Screen Map */}
@@ -480,11 +807,13 @@ export default function AdminLiveMapView() {
         officers={officers}
         radarZones={radarZones}
         titikRujukan={titikRujukan}
+        plotingItems={activePlotingItems}
         showRiskLayer={showRiskLayer}
         showRadarLayer={showRadarLayer}
         showGovHospitalLayer={showGovHospitalLayer}
         showPrivateHospitalLayer={showPrivateHospitalLayer}
         showClinicLayer={showClinicLayer}
+        showPlotingLayer={showPlotingLayer}
         showTraffic={showTraffic}
         basemap={basemap}
         selectedOfficerId={selectedOfficerId}
@@ -493,17 +822,29 @@ export default function AdminLiveMapView() {
         activeHospitalRoute={activeHospitalRoute}
         isPickingRadar={isPickingRadar}
         isPlottingRujukan={isPlottingRujukan}
+        isPlottingKegiatanItem={activePlotingType !== null}
+        movingPlotingItemId={movingPlotingItemId}
         draftRadar={draftRadar}
         flyTarget={flyTarget}
         is3D={is3D}
         autoRotate={autoRotate}
         rotateTrigger={rotateTrigger}
         onAutoRotateChange={setAutoRotate}
+        onMapViewChange={(lat, lng, zoom) => {
+          mapViewportRef.current = { lat, lng, zoom };
+        }}
         onSelectOfficer={(id) => setSelectedOfficerId(id)}
         onPickRadarCoord={(lat, lng) =>
           setRadarForm((p) => ({ ...p, latitude: lat, longitude: lng }))
         }
         onPickPlotCoord={handlePickPlotCoord}
+        onPickPlotingCoord={handlePickPlotingCoord}
+        onMovePlotingItemCoord={(id, lat, lng) =>
+          void handleMovePlotingItemCoord(id, lat, lng)
+        }
+        onEditPlotingItem={handleEditPlotingItem}
+        onDeletePlotingItem={(item) => void handleDeletePlotingItem(item)}
+        onStartMovePlotingItem={handleStartMovePlotingItem}
         onEditRujukan={handleEditRujukan}
         onDeleteRujukan={(item) => void handleDeleteRujukan(item)}
         onRequestHospitalRoute={(oId, kat) =>
@@ -511,135 +852,258 @@ export default function AdminLiveMapView() {
         }
       />
 
-      {/* Top-Left Floating Drawer Toggle */}
-      <div className="panel-enter absolute left-2.5 top-2.5 z-[400] flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setDrawerOpen((v) => !v)}
-          className="btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-xs font-bold text-zinc-100 shadow-xl hover:border-zinc-600"
-        >
-          {drawerOpen ? (
-            <PanelLeftClose className="h-4 w-4 text-sky-400" />
-          ) : (
-            <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
-          )}
-          <span>Panel Kontrol</span>
-          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
-            {onlineOfficers.length}
-          </span>
-        </button>
+      {/* Mode Briefing (Print / Screenshot Infografis Bersih) */}
+      {briefingMode && activeKegiatan && (
+        <>
+          <div className="panel-enter absolute left-3 top-3 z-[460] w-[265px]">
+            <PlotingSummaryCard
+              kegiatan={activeKegiatan}
+              items={activePlotingItems}
+              variant="briefing"
+            />
+          </div>
+          <div className="no-print panel-enter absolute right-3 top-3 z-[460] flex items-center gap-2 rounded-xl border border-zinc-700/90 bg-[#0d1118]/95 p-1.5 shadow-xl">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-teal-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-teal-400"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>Cetak / Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBriefingMode(false)}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-800"
+            >
+              <X className="h-3.5 w-3.5" />
+              <span>Keluar Mode Briefing</span>
+            </button>
+          </div>
+        </>
+      )}
 
-        {isPickingRadar && (
-          <div className="rounded-xl border border-amber-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-amber-300 shadow-xl">
-            Klik peta untuk pilih pusat 3 cincin radar
-          </div>
-        )}
-        {isPlottingRujukan && (
-          <div className="rounded-xl border border-sky-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-sky-300 shadow-xl">
-            Klik lokasi di peta untuk plot titik rujukan
-          </div>
-        )}
-      </div>
+      {/* Top-Left Floating Drawer Toggle */}
+      {!briefingMode && (
+        <div className="no-print panel-enter absolute left-2.5 top-2.5 z-[400] flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDrawerOpen((v) => !v)}
+            className="btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-xs font-bold text-zinc-100 shadow-xl hover:border-zinc-600"
+          >
+            {drawerOpen ? (
+              <PanelLeftClose className="h-4 w-4 text-sky-400" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
+            )}
+            <span>Panel Kontrol</span>
+            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+              {onlineOfficers.length}
+            </span>
+          </button>
+
+          {isPickingRadar && (
+            <div className="rounded-xl border border-amber-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-amber-300 shadow-xl">
+              Klik peta untuk pilih pusat 3 cincin radar
+            </div>
+          )}
+          {isPlottingRujukan && (
+            <div className="flex items-center gap-2 rounded-xl border border-sky-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-sky-300 shadow-xl">
+              <span>Klik lokasi di peta untuk plot titik rujukan</span>
+              <button
+                type="button"
+                onClick={() => setIsPlottingRujukan(false)}
+                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+          {activePlotingType && (
+            <div className="flex items-center gap-2 rounded-xl border border-teal-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-teal-300 shadow-xl">
+              <span>
+                Klik peta untuk menaruh{" "}
+                <b className="text-white">
+                  {getPlotingAssetMeta(activePlotingType).label}
+                </b>
+              </span>
+              <button
+                type="button"
+                onClick={() => setActivePlotingType(null)}
+                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+          {movingPlotingItemId && (
+            <div className="flex items-center gap-2 rounded-xl border border-sky-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-sky-300 shadow-xl">
+              <span>Klik peta atau seret marker untuk memindahkan posisi</span>
+              <button
+                type="button"
+                onClick={() => setMovingPlotingItemId(null)}
+                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+          {!drawerOpen &&
+            activeKegiatan &&
+            !isPickingRadar &&
+            !isPlottingRujukan &&
+            !activePlotingType &&
+            !movingPlotingItemId && (
+              <div className="flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-[#0d1118]/95 px-2.5 py-1.5 text-[11px] shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(true);
+                    setDrawerTab("ploting");
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-teal-300 hover:text-teal-200"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  <span>PLOTING {activeKegiatan.nama_kegiatan}</span>
+                  <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] text-teal-200">
+                    {activePlotingItems.length}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBriefingMode(true)}
+                  className="cursor-pointer rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200 hover:bg-white/20"
+                  title="Buka Mode Briefing (Print / Screenshot)"
+                >
+                  Briefing
+                </button>
+              </div>
+            )}
+        </div>
+      )}
 
       {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar (2 Baris Rapi, Anti-Menciut) */}
-      <div className="panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
-        {/* Baris 1: Layer & Plot Titik */}
-        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
-          <button
-            type="button"
-            onClick={() => setShowRiskLayer((v) => !v)}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showRiskLayer
-                ? "bg-red-500/20 text-red-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5 shrink-0" />
-            <span>Risiko</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRadarLayer((v) => !v)}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showRadarLayer
-                ? "bg-amber-500/20 text-amber-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-          >
-            <Radar className="h-3.5 w-3.5 shrink-0" />
-            <span>Radar</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowGovHospitalLayer((v) => !v)}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showGovHospitalLayer
-                ? "bg-sky-500/20 text-sky-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-            title="Tampilkan / Sembunyikan RS Pemerintah"
-          >
-            <Building2 className="h-3.5 w-3.5 shrink-0" />
-            <span>RS Pem</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPrivateHospitalLayer((v) => !v)}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showPrivateHospitalLayer
-                ? "bg-amber-500/20 text-amber-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-            title="Tampilkan / Sembunyikan RS Swasta"
-          >
-            <Building2 className="h-3.5 w-3.5 shrink-0" />
-            <span>RS Swasta</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowClinicLayer((v) => !v)}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showClinicLayer
-                ? "bg-emerald-500/20 text-emerald-300"
-                : "text-zinc-400 hover:text-zinc-200"
-            }`}
-            title="Tampilkan / Sembunyikan Puskesmas & Pustu (OSM / Dinkes DKI)"
-          >
-            <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span>Puskesmas / Pustu</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleToggleTraffic}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-              showTraffic
-                ? "bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/50"
-                : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-            }`}
-            title="Tampilkan / Sembunyikan Layer Lalu Lintas Real-Time"
-          >
-            <TrafficCone className="h-3.5 w-3.5 shrink-0" />
-            <span>Lalu Lintas</span>
-          </button>
+      {!briefingMode && (
+        <div className="no-print panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
+          {/* Baris 1: Layer & Ploting */}
+          <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
+            <button
+              type="button"
+              onClick={() => setShowRiskLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showRiskLayer
+                  ? "bg-red-500/20 text-red-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span>Risiko</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRadarLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showRadarLayer
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Radar className="h-3.5 w-3.5 shrink-0" />
+              <span>Radar</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGovHospitalLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showGovHospitalLayer
+                  ? "bg-sky-500/20 text-sky-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan RS Pemerintah"
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span>RS Pem</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPrivateHospitalLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showPrivateHospitalLayer
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan RS Swasta"
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span>RS Swasta</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowClinicLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showClinicLayer
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan Puskesmas & Pustu (OSM / Dinkes DKI)"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
+              <span>Puskesmas / Pustu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowPlotingLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showPlotingLayer
+                  ? "bg-teal-500/20 text-teal-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan Layer Ploting Kegiatan"
+            >
+              <Flag className="h-3.5 w-3.5 shrink-0" />
+              <span>Ploting</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleTraffic}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showTraffic
+                  ? "bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/50"
+                  : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              }`}
+              title="Tampilkan / Sembunyikan Layer Lalu Lintas Real-Time"
+            >
+              <TrafficCone className="h-3.5 w-3.5 shrink-0" />
+              <span>Lalu Lintas</span>
+            </button>
 
-          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
+            <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
 
-          <button
-            type="button"
-            onClick={() => {
-              setIsPickingRadar(false);
-              setIsPlottingRujukan((v) => !v);
-            }}
-            className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-              isPlottingRujukan
-                ? "bg-sky-500 text-zinc-950"
-                : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
-            }`}
-          >
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-            <span>{isPlottingRujukan ? "Batal Plot" : "Plot Titik"}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (activePlotingType || isPlottingRujukan) {
+                  setActivePlotingType(null);
+                  setIsPlottingRujukan(false);
+                  setPlotPickerOpen(false);
+                } else {
+                  setPlotPickerOpen((v) => !v);
+                }
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                plotPickerOpen || activePlotingType || isPlottingRujukan
+                  ? "bg-teal-500 text-zinc-950"
+                  : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {activePlotingType || isPlottingRujukan
+                  ? "Batal Ploting"
+                  : "Ploting"}
+              </span>
+            </button>
+          </div>
 
         {/* Baris 2: Gaya Peta & Kamera 3D */}
         <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
@@ -739,43 +1203,125 @@ export default function AdminLiveMapView() {
             </button>
           </div>
         </div>
+
+        {/* Pemilih Cepat Tipe Aset Ploting */}
+        {plotPickerOpen && (
+          <div className="panel-enter max-w-full rounded-xl border border-teal-500/40 bg-[#0d1118]/95 p-2.5 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
+              <span className="font-bold text-teal-300">
+                Pilih Aset Ploting
+                {activeKegiatan
+                  ? ` — ${activeKegiatan.nama_kegiatan}`
+                  : " (akan buat kegiatan baru)"}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleOpenCreateKegiatan}
+                  className="cursor-pointer rounded-md border border-teal-500/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 hover:bg-teal-500/25"
+                >
+                  + Buat Kegiatan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlotPickerOpen(false)}
+                  className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
+                  aria-label="Tutup pemilih aset"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {PLOTING_ASSET_CATALOG.map((asset) => (
+                <button
+                  key={asset.tipe}
+                  type="button"
+                  onClick={() => handleSelectPlotingAssetType(asset.tipe)}
+                  className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    activePlotingType === asset.tipe
+                      ? "border-teal-400 bg-teal-500 text-zinc-950"
+                      : asset.accentClass
+                  }`}
+                >
+                  <img
+                    src={asset.iconSrc}
+                    alt={asset.label}
+                    className="h-4 w-5 shrink-0 object-contain"
+                  />
+                  <span>{asset.label}</span>
+                </button>
+              ))}
+              <div className="mx-0.5 h-5 w-px bg-zinc-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPickingRadar(false);
+                  setActivePlotingType(null);
+                  setMovingPlotingItemId(null);
+                  setPlotPickerOpen(false);
+                  setIsPlottingRujukan(true);
+                }}
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-sky-500/50 hover:text-sky-300"
+              >
+                <Building2 className="h-3.5 w-3.5 text-sky-400" />
+                <span>Titik Rujukan (RS / PKM)</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+      )}
 
       {/* Collapsible Floating Control Drawer */}
-      {drawerOpen && (
-        <aside className="panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
+      {!briefingMode && drawerOpen && (
+        <aside className="no-print panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"
-            className="grid grid-cols-2 gap-1.5 border-b border-zinc-800 p-2.5"
+            className="grid grid-cols-3 gap-1.5 border-b border-zinc-800 p-2.5"
           >
             <button
               type="button"
               role="tab"
               aria-selected={drawerTab === "petugas"}
               onClick={() => setDrawerTab("petugas")}
-              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
                 drawerTab === "petugas"
                   ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                   : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
               }`}
             >
-              <Users className="h-3.5 w-3.5" />
-              Petugas ({onlineOfficers.length})
+              <Users className="h-3.5 w-3.5 shrink-0" />
+              <span>Petugas ({onlineOfficers.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === "ploting"}
+              onClick={() => setDrawerTab("ploting")}
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
+                drawerTab === "ploting"
+                  ? "border border-teal-500/40 bg-teal-500/15 text-teal-300"
+                  : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+              }`}
+            >
+              <Flag className="h-3.5 w-3.5 shrink-0" />
+              <span>Ploting ({activePlotingItems.length})</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={drawerTab === "radar"}
               onClick={() => setDrawerTab("radar")}
-              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold ${
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
                 drawerTab === "radar"
                   ? "border border-amber-500/40 bg-amber-500/15 text-amber-300"
                   : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
               }`}
             >
-              <Radar className="h-3.5 w-3.5" />
-              Radar ({radarZones.length})
+              <Radar className="h-3.5 w-3.5 shrink-0" />
+              <span>Radar ({radarZones.length})</span>
             </button>
           </div>
 
@@ -783,6 +1329,201 @@ export default function AdminLiveMapView() {
             key={drawerTab}
             className="panel-enter thin-scroll flex-1 overflow-y-auto p-3 space-y-3"
           >
+            {drawerTab === "ploting" && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-zinc-100">
+                      Kegiatan Ploting
+                    </div>
+                    <div className="text-[10.5px] text-zinc-400">
+                      Rencana pengamanan medis & briefing
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateKegiatan}
+                    className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-teal-500 px-2.5 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-teal-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Buat Kegiatan</span>
+                  </button>
+                </div>
+
+                {kegiatanPlotingList.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-[10.5px] font-semibold text-zinc-400">
+                      Pilih Kegiatan Aktif
+                    </label>
+                    <select
+                      value={activeKegiatanId ?? ""}
+                      onChange={(e) => setActiveKegiatanId(e.target.value)}
+                      className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2 text-xs font-semibold text-zinc-100 focus:border-teal-500 focus:outline-none"
+                    >
+                      {kegiatanPlotingList.map((k) => (
+                        <option key={k.id} value={k.id}>
+                          PLOTING {k.nama_kegiatan}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {activeKegiatan ? (
+                  <>
+                    <PlotingSummaryCard
+                      kegiatan={activeKegiatan}
+                      items={activePlotingItems}
+                      variant="panel"
+                    />
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleFocusKegiatan(activeKegiatan)}
+                        className="btn-tactile inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 py-2 text-[11px] font-bold text-sky-300 hover:bg-sky-500/25"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Fokus</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBriefingMode(true)}
+                        className="btn-tactile inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-teal-500/40 bg-teal-500/15 py-2 text-[11px] font-bold text-teal-300 hover:bg-teal-500/25"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span>Briefing</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteKegiatan(activeKegiatan)}
+                        className="btn-tactile inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-red-500/40 bg-red-500/10 py-2 text-[11px] font-bold text-red-300 hover:bg-red-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+
+                    {/* Tombol Cepat Tambah Aset Ploting */}
+                    <div className="space-y-1.5 rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                        Taruh Aset ke Peta
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {PLOTING_ASSET_CATALOG.map((asset) => (
+                          <button
+                            key={asset.tipe}
+                            type="button"
+                            onClick={() => handleSelectPlotingAssetType(asset.tipe)}
+                            className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold ${
+                              activePlotingType === asset.tipe
+                                ? "border-teal-400 bg-teal-500 text-zinc-950"
+                                : asset.accentClass
+                            }`}
+                          >
+                            <img
+                              src={asset.iconSrc}
+                              alt={asset.label}
+                              className="h-4 w-5 shrink-0 object-contain"
+                            />
+                            <span className="truncate">{asset.shortLabel}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Daftar Item Terplot */}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-zinc-400">
+                        Daftar Titik Ploting ({activePlotingItems.length})
+                      </div>
+                      {activePlotingItems.length === 0 ? (
+                        <div className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-3 text-center text-[11px] text-zinc-400">
+                          Belum ada item. Pilih aset di atas lalu klik lokasi pada
+                          peta.
+                        </div>
+                      ) : (
+                        activePlotingItems.map((item) => {
+                          const meta = getPlotingAssetMeta(item.tipe);
+                          return (
+                            <div
+                              key={item.id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-[#0b0e14] p-2 text-xs"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFlyTarget({
+                                    lat: item.lat,
+                                    lng: item.lng,
+                                    zoom: 17,
+                                    seq: Date.now(),
+                                  })
+                                }
+                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+                              >
+                                <img
+                                  src={meta.iconSrc}
+                                  alt={meta.label}
+                                  className="h-6 w-7 shrink-0 object-contain"
+                                />
+                                <div className="min-w-0">
+                                  <div className="truncate font-bold text-zinc-100">
+                                    {item.nama}
+                                  </div>
+                                  <div className="truncate text-[10px] text-zinc-400">
+                                    {meta.label}
+                                    {item.keterangan ? ` • ${item.keterangan}` : ""}
+                                  </div>
+                                </div>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditPlotingItem(item)}
+                                  className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                                  title="Edit item"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartMovePlotingItem(item)}
+                                  className={`cursor-pointer rounded-lg p-1.5 ${
+                                    movingPlotingItemId === item.id
+                                      ? "bg-sky-500/20 text-sky-300"
+                                      : "text-zinc-400 hover:bg-zinc-800 hover:text-sky-300"
+                                  }`}
+                                  title="Geser posisi di peta"
+                                >
+                                  <Move className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeletePlotingItem(item)}
+                                  className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
+                                  title="Hapus item"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-zinc-700 bg-[#0b0e14] p-4 text-center text-xs text-zinc-400">
+                    Belum ada kegiatan ploting. Klik{" "}
+                    <b className="text-teal-300">+ Buat Kegiatan</b> untuk memulai
+                    (misal <span className="font-semibold text-white">BUNDARAN HI</span>
+                    ).
+                  </div>
+                )}
+              </div>
+            )}
+
             {drawerTab === "petugas" && (
               <>
                 <div className="space-y-2">
@@ -1289,9 +2030,9 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Legenda Mini Layer Lalu Lintas Real-Time */}
-      {showTraffic && (
+      {!briefingMode && showTraffic && (
         <div
-          className={`panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
+          className={`no-print panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
             drawerOpen ? "left-2.5 sm:left-[23.75rem]" : "left-2.5"
           }`}
         >
@@ -1318,7 +2059,7 @@ export default function AdminLiveMapView() {
 
       {/* Loading / Error Toast for OSRM/TomTom Route */}
       {(loadingRouteMsg || routeErrorMsg) && (
-        <div className="panel-enter absolute bottom-5 left-1/2 z-[420] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
+        <div className="no-print panel-enter absolute bottom-5 left-1/2 z-[420] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
           {loadingRouteMsg ? (
             <span className="font-semibold text-sky-300">{loadingRouteMsg}</span>
           ) : (
@@ -1337,8 +2078,8 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Compact Active Hospital Route Banner */}
-      {activeHospitalRoute && (
-        <div className="panel-enter absolute bottom-4 left-1/2 z-[410] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-zinc-700/90 bg-[#0d1118]/95 p-3.5 shadow-2xl">
+      {!briefingMode && activeHospitalRoute && (
+        <div className="no-print panel-enter absolute bottom-4 left-1/2 z-[410] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-zinc-700/90 bg-[#0d1118]/95 p-3.5 shadow-2xl">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -1604,6 +2345,298 @@ export default function AdminLiveMapView() {
                 : editingRujukan
                   ? "Simpan Perubahan"
                   : "Simpan Titik"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Buat Kegiatan Ploting */}
+      <ModalShell
+        open={kegiatanModalOpen}
+        onClose={() => setKegiatanModalOpen(false)}
+        title="Buat Kegiatan Ploting Baru"
+        subtitle="Nama kegiatan otomatis menjadi judul ringkasan di panel kiri dan mode briefing."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveKegiatan} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Nama Kegiatan *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={kegiatanNama}
+              onChange={(e) => setKegiatanNama(e.target.value)}
+              placeholder="Contoh: BUNDARAN HI"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 uppercase text-zinc-100 placeholder:normal-case placeholder:text-zinc-500 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Keterangan / Tanggal Kegiatan
+            </label>
+            <input
+              type="text"
+              value={kegiatanKeterangan}
+              onChange={(e) => setKegiatanKeterangan(e.target.value)}
+              placeholder="Contoh: Malam Tahun Baru / Pengamanan Aksi Massa"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-[11px] text-zinc-400">
+            Titik fokus awal disimpan pada posisi kamera peta saat ini:{" "}
+            <span className="font-mono text-zinc-200">
+              {mapViewportRef.current.lat.toFixed(5)},{" "}
+              {mapViewportRef.current.lng.toFixed(5)}
+            </span>
+          </div>
+
+          {kegiatanError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">
+              {kegiatanError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setKegiatanModalOpen(false)}
+              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingKegiatan}
+              className="btn-tactile cursor-pointer rounded-xl bg-teal-500 px-4 py-2 font-bold text-zinc-950 hover:bg-teal-400 disabled:opacity-50"
+            >
+              {savingKegiatan ? "Menyimpan..." : "Buat Kegiatan"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Tambah / Edit Item Ploting */}
+      <ModalShell
+        open={plotingItemModalOpen}
+        onClose={() => setPlotingItemModalOpen(false)}
+        title={
+          editingPlotingItem
+            ? `Edit Item: ${editingPlotingItem.nama}`
+            : `Tambah ${getPlotingAssetMeta(plotingForm.tipe).label}`
+        }
+        subtitle="Marker akan langsung tampil di peta dan menghitung ringkasan unit di panel kiri."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSavePlotingItem} className="space-y-3 text-xs">
+          {kegiatanPlotingList.length > 0 ? (
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Kegiatan Ploting
+              </label>
+              <select
+                value={plotingForm.kegiatan_id}
+                onChange={(e) =>
+                  setPlotingForm((p) => ({ ...p, kegiatan_id: e.target.value }))
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 focus:border-teal-500 focus:outline-none"
+              >
+                {kegiatanPlotingList.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    PLOTING {k.nama_kegiatan}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="mb-1 block font-semibold text-teal-300">
+                Nama Kegiatan Baru *
+              </label>
+              <input
+                type="text"
+                required
+                value={plotingQuickKegiatanName}
+                onChange={(e) => setPlotingQuickKegiatanName(e.target.value)}
+                placeholder="Contoh: BUNDARAN HI"
+                className="w-full rounded-xl border border-teal-500/40 bg-zinc-900/90 px-3 py-2 uppercase text-zinc-100 placeholder:normal-case placeholder:text-zinc-500 focus:border-teal-400 focus:outline-none"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Tipe Aset
+              </label>
+              <select
+                value={plotingForm.tipe}
+                onChange={(e) => {
+                  const nextTipe = e.target.value as PlotingItemTipe;
+                  const meta = getPlotingAssetMeta(nextTipe);
+                  setPlotingForm((p) => ({
+                    ...p,
+                    tipe: nextTipe,
+                    badge_color: meta.defaultColor,
+                  }));
+                }}
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 focus:border-teal-500 focus:outline-none"
+              >
+                {PLOTING_ASSET_CATALOG.map((asset) => (
+                  <option key={asset.tipe} value={asset.tipe}>
+                    {asset.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Rotasi ({plotingForm.rotation}°)
+              </label>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                step={5}
+                value={plotingForm.rotation}
+                onChange={(e) =>
+                  setPlotingForm((p) => ({
+                    ...p,
+                    rotation: Number(e.target.value),
+                  }))
+                }
+                className="mt-2 w-full accent-teal-500"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Nama Titik / Label *
+            </label>
+            <input
+              type="text"
+              required
+              autoFocus
+              value={plotingForm.nama}
+              onChange={(e) =>
+                setPlotingForm((p) => ({ ...p, nama: e.target.value }))
+              }
+              placeholder={getPlotingAssetMeta(plotingForm.tipe).defaultNamePlaceholder}
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block font-semibold text-zinc-300">
+              Warna Badge Label (Opsional)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              {PLOTING_BADGE_COLORS.map((swatch) => (
+                <button
+                  key={swatch.hex}
+                  type="button"
+                  onClick={() =>
+                    setPlotingForm((p) => ({ ...p, badge_color: swatch.hex }))
+                  }
+                  className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition ${
+                    plotingForm.badge_color.toUpperCase() === swatch.hex
+                      ? "border-white bg-zinc-800 text-white"
+                      : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+                  }`}
+                >
+                  <span
+                    className="h-3 w-3 rounded-full border border-white/40"
+                    style={{ backgroundColor: swatch.hex }}
+                  />
+                  <span>{swatch.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Keterangan
+            </label>
+            <input
+              type="text"
+              value={plotingForm.keterangan}
+              onChange={(e) =>
+                setPlotingForm((p) => ({ ...p, keterangan: e.target.value }))
+              }
+              placeholder="Catatan unit / PIC / sektor (opsional)"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-teal-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-400">
+                Latitude
+              </label>
+              <input
+                type="number"
+                step="any"
+                required
+                value={plotingForm.lat}
+                onChange={(e) =>
+                  setPlotingForm((p) => ({
+                    ...p,
+                    lat: Number(e.target.value),
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-zinc-200 focus:border-teal-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-400">
+                Longitude
+              </label>
+              <input
+                type="number"
+                step="any"
+                required
+                value={plotingForm.lng}
+                onChange={(e) =>
+                  setPlotingForm((p) => ({
+                    ...p,
+                    lng: Number(e.target.value),
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-zinc-200 focus:border-teal-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {plotingItemError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">
+              {plotingItemError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setPlotingItemModalOpen(false)}
+              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingPlotingItem}
+              className="btn-tactile cursor-pointer rounded-xl bg-teal-500 px-4 py-2 font-bold text-zinc-950 hover:bg-teal-400 disabled:opacity-50"
+            >
+              {savingPlotingItem
+                ? "Menyimpan..."
+                : editingPlotingItem
+                  ? "Simpan Perubahan"
+                  : "Simpan Item"}
             </button>
           </div>
         </form>

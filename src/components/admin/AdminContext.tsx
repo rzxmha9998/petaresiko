@@ -14,8 +14,11 @@ import { useRouter } from "next/navigation";
 import { isOfficerSessionActive } from "@/components/maps/officerIcon";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
+  PlotingItem,
+  PlotingItemTipe,
   Profile,
   TitikRujukan,
   TitikRujukanKategori,
@@ -47,6 +50,25 @@ export interface TitikRujukanInput {
   is_valid_coord?: boolean;
 }
 
+export interface KegiatanPlotingInput {
+  nama_kegiatan: string;
+  keterangan?: string | null;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  zoom?: number;
+}
+
+export interface PlotingItemInput {
+  kegiatan_id: string;
+  tipe: PlotingItemTipe;
+  nama: string;
+  badge_color?: string | null;
+  keterangan?: string | null;
+  lat: number;
+  lng: number;
+  rotation?: number;
+}
+
 interface AdminContextValue {
   adminProfile: Profile;
   officers: OfficerTrackingState[];
@@ -54,6 +76,8 @@ interface AdminContextValue {
   radarZones: ZonaRisiko[];
   tmaList: TmaBanjir[];
   titikRujukan: TitikRujukan[];
+  kegiatanPlotingList: KegiatanPloting[];
+  plotingItems: PlotingItem[];
   realtimeStatus: "connecting" | "connected" | "error";
   lastRefreshedAt: string;
   refreshing: boolean;
@@ -68,6 +92,18 @@ interface AdminContextValue {
   createTitikRujukan: (input: TitikRujukanInput) => Promise<TitikRujukan>;
   updateTitikRujukan: (id: string, input: Partial<TitikRujukanInput>) => Promise<TitikRujukan>;
   deleteTitikRujukan: (id: string) => Promise<void>;
+  createKegiatanPloting: (input: KegiatanPlotingInput) => Promise<KegiatanPloting>;
+  updateKegiatanPloting: (
+    id: string,
+    input: Partial<KegiatanPlotingInput>
+  ) => Promise<KegiatanPloting>;
+  deleteKegiatanPloting: (id: string) => Promise<void>;
+  createPlotingItem: (input: PlotingItemInput) => Promise<PlotingItem>;
+  updatePlotingItem: (
+    id: string,
+    input: Partial<PlotingItemInput>
+  ) => Promise<PlotingItem>;
+  deletePlotingItem: (id: string) => Promise<void>;
   syncRsDinkes: () => Promise<{
     total: number;
     rsPemerintah: number;
@@ -109,6 +145,8 @@ export function AdminProvider({
   const [radarZones, setRadarZones] = useState<ZonaRisiko[]>(initialRadarZones);
   const [tmaList, setTmaList] = useState<TmaBanjir[]>(initialTmaList);
   const [titikRujukan, setTitikRujukan] = useState<TitikRujukan[]>(initialTitikRujukan);
+  const [kegiatanPlotingList, setKegiatanPlotingList] = useState<KegiatanPloting[]>([]);
+  const [plotingItems, setPlotingItems] = useState<PlotingItem[]>([]);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
   const [refreshing, setRefreshing] = useState(false);
@@ -130,6 +168,8 @@ export function AdminProvider({
         { data: zones },
         { data: tmas },
         { data: rujukans },
+        { data: kegiatans },
+        { data: pItems },
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -151,6 +191,14 @@ export function AdminProvider({
           .select("*")
           .order("nama", { ascending: true })
           .limit(2000),
+        supabase
+          .from("kegiatan_ploting")
+          .select("*")
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("ploting_items")
+          .select("*")
+          .order("created_at", { ascending: true }),
       ]);
 
       if (profs) {
@@ -170,6 +218,8 @@ export function AdminProvider({
       if (zones) setRadarZones(zones as ZonaRisiko[]);
       if (tmas) setTmaList(tmas as TmaBanjir[]);
       if (rujukans) setTitikRujukan(rujukans as TitikRujukan[]);
+      if (kegiatans) setKegiatanPlotingList(kegiatans as KegiatanPloting[]);
+      if (pItems) setPlotingItems(pItems as PlotingItem[]);
       setLastRefreshedAt(new Date().toISOString());
     } finally {
       setRefreshing(false);
@@ -189,6 +239,21 @@ export function AdminProvider({
           if (data) setTitikRujukan(data as TitikRujukan[]);
         });
     }
+
+    // Muat modul kegiatan_ploting & ploting_items saat mount
+    Promise.all([
+      supabase
+        .from("kegiatan_ploting")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("ploting_items")
+        .select("*")
+        .order("created_at", { ascending: true }),
+    ]).then(([kRes, iRes]) => {
+      if (kRes.data) setKegiatanPlotingList(kRes.data as KegiatanPloting[]);
+      if (iRes.data) setPlotingItems(iRes.data as PlotingItem[]);
+    });
 
     const channel = supabase
       .channel("admin-peta-resiko-live")
@@ -278,6 +343,51 @@ export function AdminProvider({
           } else if (payload.eventType === "DELETE") {
             const oldRow = payload.old as { id: string };
             setTitikRujukan((prev) => prev.filter((x) => x.id !== oldRow.id));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "kegiatan_ploting" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const k = payload.new as KegiatanPloting;
+            setKegiatanPlotingList((prev) =>
+              prev.some((x) => x.id === k.id) ? prev : [k, ...prev]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            const k = payload.new as KegiatanPloting;
+            setKegiatanPlotingList((prev) =>
+              prev.map((x) => (x.id === k.id ? k : x))
+            );
+          } else if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id: string };
+            setKegiatanPlotingList((prev) =>
+              prev.filter((x) => x.id !== oldRow.id)
+            );
+            setPlotingItems((prev) =>
+              prev.filter((i) => i.kegiatan_id !== oldRow.id)
+            );
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "ploting_items" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const item = payload.new as PlotingItem;
+            setPlotingItems((prev) =>
+              prev.some((x) => x.id === item.id) ? prev : [...prev, item]
+            );
+          } else if (payload.eventType === "UPDATE") {
+            const item = payload.new as PlotingItem;
+            setPlotingItems((prev) =>
+              prev.map((x) => (x.id === item.id ? item : x))
+            );
+          } else if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id: string };
+            setPlotingItems((prev) => prev.filter((x) => x.id !== oldRow.id));
           }
         }
       )
@@ -523,6 +633,162 @@ export function AdminProvider({
     setTitikRujukan((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  const createKegiatanPloting = useCallback(
+    async (input: KegiatanPlotingInput): Promise<KegiatanPloting> => {
+      const { data, error } = await supabaseRef.current
+        .from("kegiatan_ploting")
+        .insert({
+          nama_kegiatan: input.nama_kegiatan.trim(),
+          keterangan: input.keterangan?.trim() || null,
+          center_lat: input.center_lat ?? null,
+          center_lng: input.center_lng ?? null,
+          zoom: input.zoom ?? 16,
+          created_by: adminProfile.id,
+        })
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal membuat kegiatan ploting.");
+      }
+      const created = data as KegiatanPloting;
+      setKegiatanPlotingList((prev) =>
+        prev.some((x) => x.id === created.id) ? prev : [created, ...prev]
+      );
+      return created;
+    },
+    [adminProfile.id]
+  );
+
+  const updateKegiatanPloting = useCallback(
+    async (
+      id: string,
+      input: Partial<KegiatanPlotingInput>
+    ): Promise<KegiatanPloting> => {
+      const payload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (input.nama_kegiatan !== undefined) {
+        payload.nama_kegiatan = input.nama_kegiatan.trim();
+      }
+      if (input.keterangan !== undefined) {
+        payload.keterangan = input.keterangan?.trim() || null;
+      }
+      if (input.center_lat !== undefined) payload.center_lat = input.center_lat;
+      if (input.center_lng !== undefined) payload.center_lng = input.center_lng;
+      if (input.zoom !== undefined) payload.zoom = input.zoom;
+
+      const { data, error } = await supabaseRef.current
+        .from("kegiatan_ploting")
+        .update(payload)
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal memperbarui kegiatan ploting.");
+      }
+      const updated = data as KegiatanPloting;
+      setKegiatanPlotingList((prev) =>
+        prev.map((x) => (x.id === updated.id ? updated : x))
+      );
+      return updated;
+    },
+    []
+  );
+
+  const deleteKegiatanPloting = useCallback(async (id: string) => {
+    const { error } = await supabaseRef.current
+      .from("kegiatan_ploting")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      throw new Error(error.message);
+    }
+    setKegiatanPlotingList((prev) => prev.filter((x) => x.id !== id));
+    setPlotingItems((prev) => prev.filter((i) => i.kegiatan_id !== id));
+  }, []);
+
+  const createPlotingItem = useCallback(
+    async (input: PlotingItemInput): Promise<PlotingItem> => {
+      const { data, error } = await supabaseRef.current
+        .from("ploting_items")
+        .insert({
+          kegiatan_id: input.kegiatan_id,
+          tipe: input.tipe,
+          nama: input.nama.trim(),
+          badge_color: input.badge_color?.trim() || null,
+          keterangan: input.keterangan?.trim() || null,
+          lat: input.lat,
+          lng: input.lng,
+          rotation: input.rotation ?? 0,
+        })
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal menyimpan item ploting.");
+      }
+      const created = data as PlotingItem;
+      setPlotingItems((prev) =>
+        prev.some((x) => x.id === created.id) ? prev : [...prev, created]
+      );
+      return created;
+    },
+    []
+  );
+
+  const updatePlotingItem = useCallback(
+    async (
+      id: string,
+      input: Partial<PlotingItemInput>
+    ): Promise<PlotingItem> => {
+      const payload: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (input.kegiatan_id !== undefined) payload.kegiatan_id = input.kegiatan_id;
+      if (input.tipe !== undefined) payload.tipe = input.tipe;
+      if (input.nama !== undefined) payload.nama = input.nama.trim();
+      if (input.badge_color !== undefined) {
+        payload.badge_color = input.badge_color?.trim() || null;
+      }
+      if (input.keterangan !== undefined) {
+        payload.keterangan = input.keterangan?.trim() || null;
+      }
+      if (input.lat !== undefined) payload.lat = input.lat;
+      if (input.lng !== undefined) payload.lng = input.lng;
+      if (input.rotation !== undefined) payload.rotation = input.rotation;
+
+      const { data, error } = await supabaseRef.current
+        .from("ploting_items")
+        .update(payload)
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal memperbarui item ploting.");
+      }
+      const updated = data as PlotingItem;
+      setPlotingItems((prev) =>
+        prev.map((x) => (x.id === updated.id ? updated : x))
+      );
+      return updated;
+    },
+    []
+  );
+
+  const deletePlotingItem = useCallback(async (id: string) => {
+    const { error } = await supabaseRef.current
+      .from("ploting_items")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      throw new Error(error.message);
+    }
+    setPlotingItems((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
   const syncRsDinkes = useCallback(async () => {
     const res = await fetch("/api/admin/sync-rs-dinkes", {
       method: "POST",
@@ -557,6 +823,8 @@ export function AdminProvider({
         radarZones,
         tmaList,
         titikRujukan,
+        kegiatanPlotingList,
+        plotingItems,
         realtimeStatus,
         lastRefreshedAt,
         refreshing,
@@ -571,6 +839,12 @@ export function AdminProvider({
         createTitikRujukan,
         updateTitikRujukan,
         deleteTitikRujukan,
+        createKegiatanPloting,
+        updateKegiatanPloting,
+        deleteKegiatanPloting,
+        createPlotingItem,
+        updatePlotingItem,
+        deletePlotingItem,
         syncRsDinkes,
         createOfficerAccount,
         logout,

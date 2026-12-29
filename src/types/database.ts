@@ -103,3 +103,37 @@ export interface TitikRujukan {
   created_at: string;
   updated_at: string;
 }
+
+export type PlotingItemTipe =
+  | "tenda"
+  | "ambulans_pk3d"
+  | "ambulans_dinkes"
+  | "label_lokasi"
+  | "stage"
+  | "vip";
+
+export interface KegiatanPloting {
+  id: string;
+  nama_kegiatan: string;
+  keterangan?: string | null;
+  center_lat?: number | null;
+  center_lng?: number | null;
+  zoom: number;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlotingItem {
+  id: string;
+  kegiatan_id: string;
+  tipe: PlotingItemTipe;
+  nama: string;
+  badge_color?: string | null;
+  keterangan?: string | null;
+  lat: number;
+  lng: number;
+  rotation: number;
+  created_at: string;
+  updated_at: string;
+}

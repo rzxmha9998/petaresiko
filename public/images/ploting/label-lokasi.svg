@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 64" fill="none">
+  <rect x="6" y="12" width="84" height="36" rx="10" fill="#DC2626" stroke="#FFFFFF" stroke-width="3"/>
+  <path d="M42 48L48 58L54 48H42Z" fill="#DC2626" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <text x="48" y="34" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="14" fill="#FFFFFF" letter-spacing="0.8">LOKASI</text>
+</svg>

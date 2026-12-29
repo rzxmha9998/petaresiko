@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 72" fill="none">
+  <!-- Ground Shadow -->
+  <ellipse cx="56" cy="64" rx="46" ry="5" fill="#0F172A" fill-opacity="0.3"/>
+  <!-- Lightbar -->
+  <rect x="44" y="10" width="22" height="7" rx="3" fill="#0284C7" stroke="#0F172A" stroke-width="2.2"/>
+  <rect x="52" y="10" width="6" height="7" fill="#EF4444"/>
+  <!-- Ambulance Body -->
+  <path d="M10 26C10 20.477 14.477 16 20 16H71C75 16 78.5 18 81 21.5L92 34H99C102.314 34 105 36.686 105 40V52C105 54.209 103.209 56 101 56H12C10.895 56 10 55.105 10 54V26Z" fill="#FFFFFF" stroke="#0F172A" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Blue Stripes PK3D -->
+  <path d="M11.5 39H68V47H11.5V39Z" fill="#0284C7"/>
+  <path d="M11.5 47H68V51H11.5V47Z" fill="#38BDF8"/>
+  <!-- Cab Windshield -->
+  <path d="M74 22L89 34H74V22Z" fill="#BAE6FD" stroke="#0F172A" stroke-width="2.2" stroke-linejoin="round"/>
+  <!-- Red Cross / Star of Life Accent -->
+  <rect x="19" y="21" width="5" height="14" rx="1" fill="#DC2626"/>
+  <rect x="14.5" y="25.5" width="14" height="5" rx="1" fill="#DC2626"/>
+  <!-- PK3D Label -->
+  <text x="51" y="32" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="13" fill="#0369A1" letter-spacing="0.4">PK3D</text>
+  <!-- Wheels -->
+  <circle cx="29" cy="56" r="9.5" fill="#1E293B" stroke="#0F172A" stroke-width="2.5"/>
+  <circle cx="29" cy="56" r="4" fill="#CBD5E1"/>
+  <circle cx="84" cy="56" r="9.5" fill="#1E293B" stroke="#0F172A" stroke-width="2.5"/>
+  <circle cx="84" cy="56" r="4" fill="#CBD5E1"/>
+  <!-- Headlight -->
+  <rect x="99" y="42" width="5" height="6" rx="1.5" fill="#FACC15" stroke="#0F172A" stroke-width="1.2"/>
+</svg>

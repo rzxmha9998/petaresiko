@@ -10,6 +10,7 @@ import type {
   JakartaRiskProperties,
   LokasiPetugas,
   OfficerTrackingState,
+  PlotingItem,
   TitikRujukan,
   ZonaRisiko,
 } from "@/types/database";
@@ -27,6 +28,11 @@ import {
   isOfficerGpsLive,
   isOfficerSessionActive,
 } from "./officerIcon";
+import {
+  buildPlotingMarkerHtml,
+  createPlotingMarkerElement,
+  getPlotingAssetMeta,
+} from "./plotingMarker";
 import {
   createHollowCircleGeoJsonPositions,
   formatZoneRadiusSummary,
@@ -130,11 +136,13 @@ interface AdminRiskMapProps {
   officers: OfficerTrackingState[];
   radarZones: ZonaRisiko[];
   titikRujukan: TitikRujukan[];
+  plotingItems: PlotingItem[];
   showRiskLayer: boolean;
   showRadarLayer: boolean;
   showGovHospitalLayer: boolean;
   showPrivateHospitalLayer: boolean;
   showClinicLayer: boolean;
+  showPlotingLayer: boolean;
   showTraffic: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
@@ -143,15 +151,23 @@ interface AdminRiskMapProps {
   activeHospitalRoute: ActiveHospitalRoute | null;
   isPickingRadar: boolean;
   isPlottingRujukan: boolean;
+  isPlottingKegiatanItem: boolean;
+  movingPlotingItemId: string | null;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
   is3D: boolean;
   autoRotate: boolean;
   rotateTrigger: { delta: number; seq: number } | null;
   onAutoRotateChange: (active: boolean) => void;
+  onMapViewChange?: (lat: number, lng: number, zoom: number) => void;
   onSelectOfficer: (officerId: string) => void;
   onPickRadarCoord: (lat: number, lng: number) => void;
   onPickPlotCoord: (lat: number, lng: number) => void;
+  onPickPlotingCoord: (lat: number, lng: number) => void;
+  onMovePlotingItemCoord: (id: string, lat: number, lng: number) => void;
+  onEditPlotingItem: (item: PlotingItem) => void;
+  onDeletePlotingItem: (item: PlotingItem) => void;
+  onStartMovePlotingItem: (item: PlotingItem) => void;
   onEditRujukan: (item: TitikRujukan) => void;
   onDeleteRujukan: (item: TitikRujukan) => void;
   onRequestHospitalRoute: (
@@ -213,11 +229,13 @@ export default function AdminRiskMap({
   officers,
   radarZones,
   titikRujukan,
+  plotingItems,
   showRiskLayer,
   showRadarLayer,
   showGovHospitalLayer,
   showPrivateHospitalLayer,
   showClinicLayer,
+  showPlotingLayer,
   showTraffic,
   basemap,
   selectedOfficerId,
@@ -226,15 +244,23 @@ export default function AdminRiskMap({
   activeHospitalRoute,
   isPickingRadar,
   isPlottingRujukan,
+  isPlottingKegiatanItem,
+  movingPlotingItemId,
   draftRadar,
   flyTarget,
   is3D,
   autoRotate,
   rotateTrigger,
   onAutoRotateChange,
+  onMapViewChange,
   onSelectOfficer,
   onPickRadarCoord,
   onPickPlotCoord,
+  onPickPlotingCoord,
+  onMovePlotingItemCoord,
+  onEditPlotingItem,
+  onDeletePlotingItem,
+  onStartMovePlotingItem,
   onEditRujukan,
   onDeleteRujukan,
   onRequestHospitalRoute,
@@ -253,6 +279,16 @@ export default function AdminRiskMap({
       }
     >
   >(new Map());
+  const plotingMarkersRef = useRef<
+    Map<
+      string,
+      {
+        marker: maplibregl.Marker;
+        lastSig: string;
+        item: PlotingItem;
+      }
+    >
+  >(new Map());
   const currentBasemapRef = useRef<BasemapId>(basemap);
   const showRiskLayerRef = useRef(showRiskLayer);
   const fallbackAttemptedRef = useRef(false);
@@ -260,8 +296,16 @@ export default function AdminRiskMap({
 
   const isPickingRadarRef = useRef(isPickingRadar);
   const isPlottingRujukanRef = useRef(isPlottingRujukan);
+  const isPlottingKegiatanItemRef = useRef(isPlottingKegiatanItem);
+  const movingPlotingItemIdRef = useRef(movingPlotingItemId);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
   const onPickPlotCoordRef = useRef(onPickPlotCoord);
+  const onPickPlotingCoordRef = useRef(onPickPlotingCoord);
+  const onMovePlotingItemCoordRef = useRef(onMovePlotingItemCoord);
+  const onEditPlotingItemRef = useRef(onEditPlotingItem);
+  const onDeletePlotingItemRef = useRef(onDeletePlotingItem);
+  const onStartMovePlotingItemRef = useRef(onStartMovePlotingItem);
+  const onMapViewChangeRef = useRef(onMapViewChange);
   const onEditRujukanRef = useRef(onEditRujukan);
   const onDeleteRujukanRef = useRef(onDeleteRujukan);
   const onRequestHospitalRouteRef = useRef(onRequestHospitalRoute);
@@ -270,8 +314,16 @@ export default function AdminRiskMap({
   const titikRujukanRef = useRef(titikRujukan);
   isPickingRadarRef.current = isPickingRadar;
   isPlottingRujukanRef.current = isPlottingRujukan;
+  isPlottingKegiatanItemRef.current = isPlottingKegiatanItem;
+  movingPlotingItemIdRef.current = movingPlotingItemId;
   onPickRadarCoordRef.current = onPickRadarCoord;
   onPickPlotCoordRef.current = onPickPlotCoord;
+  onPickPlotingCoordRef.current = onPickPlotingCoord;
+  onMovePlotingItemCoordRef.current = onMovePlotingItemCoord;
+  onEditPlotingItemRef.current = onEditPlotingItem;
+  onDeletePlotingItemRef.current = onDeletePlotingItem;
+  onStartMovePlotingItemRef.current = onStartMovePlotingItem;
+  onMapViewChangeRef.current = onMapViewChange;
   onEditRujukanRef.current = onEditRujukan;
   onDeleteRujukanRef.current = onDeleteRujukan;
   onRequestHospitalRouteRef.current = onRequestHospitalRoute;
@@ -325,9 +377,22 @@ export default function AdminRiskMap({
     map.on("click", (e) => {
       if (isPickingRadarRef.current) {
         onPickRadarCoordRef.current(e.lngLat.lat, e.lngLat.lng);
+      } else if (movingPlotingItemIdRef.current) {
+        onMovePlotingItemCoordRef.current(
+          movingPlotingItemIdRef.current,
+          e.lngLat.lat,
+          e.lngLat.lng
+        );
+      } else if (isPlottingKegiatanItemRef.current) {
+        onPickPlotingCoordRef.current(e.lngLat.lat, e.lngLat.lng);
       } else if (isPlottingRujukanRef.current) {
         onPickPlotCoordRef.current(e.lngLat.lat, e.lngLat.lng);
       }
+    });
+
+    map.on("moveend", () => {
+      const center = map.getCenter();
+      onMapViewChangeRef.current?.(center.lat, center.lng, map.getZoom());
     });
 
     map.on("dragstart", () => onAutoRotateChangeRef.current(false));
@@ -728,6 +793,7 @@ export default function AdminRiskMap({
 
     mapRef.current = map;
     const markersMap = officerMarkersRef.current;
+    const plotingMap = plotingMarkersRef.current;
 
     return () => {
       for (const entry of markersMap.values()) {
@@ -735,6 +801,10 @@ export default function AdminRiskMap({
         entry.marker.remove();
       }
       markersMap.clear();
+      for (const entry of plotingMap.values()) {
+        entry.marker.remove();
+      }
+      plotingMap.clear();
       map.remove();
       mapRef.current = null;
       styleReadyRef.current = false;
@@ -1287,10 +1357,142 @@ export default function AdminRiskMap({
     }
   }, [activeHospitalRoute, styleRevision]);
 
+  // Sync Ploting Kegiatan Markers (Tenda, Ambulans PK3D/Dinkes, Label Lokasi, Stage, VIP)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!showPlotingLayer) {
+      for (const entry of plotingMarkersRef.current.values()) {
+        entry.marker.remove();
+      }
+      plotingMarkersRef.current.clear();
+      return;
+    }
+
+    const activeIds = new Set(plotingItems.map((i) => i.id));
+    for (const [id, entry] of plotingMarkersRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        entry.marker.remove();
+        plotingMarkersRef.current.delete(id);
+      }
+    }
+
+    for (const item of plotingItems) {
+      const isMoving = movingPlotingItemId === item.id;
+      const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${isMoving ? 1 : 0}`;
+      const meta = getPlotingAssetMeta(item.tipe);
+
+      const buildPopupContent = (currentItem: PlotingItem) => {
+        const container = document.createElement("div");
+        container.style.cssText =
+          "min-width:210px;max-width:260px;font-size:12px;color:#18181b;line-height:1.4;";
+        const badgeColor = currentItem.badge_color || meta.defaultColor;
+        container.innerHTML = `
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+            <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${escapeHtml(badgeColor)};">
+              ${escapeHtml(meta.label)}
+            </span>
+          </div>
+          <div style="font-weight:800;font-size:13px;color:#09090b;">${escapeHtml(currentItem.nama)}</div>
+          ${
+            currentItem.keterangan
+              ? `<div style="margin-top:3px;color:#52525b;">${escapeHtml(currentItem.keterangan)}</div>`
+              : ""
+          }
+          <div style="margin-top:4px;font-size:10.5px;color:#71717a;font-family:monospace;">
+            ${currentItem.lat.toFixed(6)}, ${currentItem.lng.toFixed(6)}
+          </div>
+          <div style="display:flex;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+            <button type="button" data-p-action="edit" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
+            <button type="button" data-p-action="move" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #7dd3fc;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;">Geser</button>
+            <button type="button" data-p-action="delete" style="padding:5px 8px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer;">Hapus</button>
+          </div>
+        `;
+        return container;
+      };
+
+      const bindPopupActions = (
+        popup: maplibregl.Popup,
+        itemId: string
+      ) => {
+        const currentEntry = plotingMarkersRef.current.get(itemId);
+        const latestItem = currentEntry?.item ?? item;
+        const contentEl = buildPopupContent(latestItem);
+        popup.setDOMContent(contentEl);
+        contentEl
+          .querySelector('[data-p-action="edit"]')
+          ?.addEventListener("click", () => {
+            popup.remove();
+            onEditPlotingItemRef.current(latestItem);
+          });
+        contentEl
+          .querySelector('[data-p-action="move"]')
+          ?.addEventListener("click", () => {
+            popup.remove();
+            onStartMovePlotingItemRef.current(latestItem);
+          });
+        contentEl
+          .querySelector('[data-p-action="delete"]')
+          ?.addEventListener("click", () => {
+            popup.remove();
+            onDeletePlotingItemRef.current(latestItem);
+          });
+      };
+
+      const existing = plotingMarkersRef.current.get(item.id);
+      if (!existing) {
+        const el = createPlotingMarkerElement(item, { isMoving });
+        const popup = new maplibregl.Popup({ offset: 18 });
+        popup.on("open", () => bindPopupActions(popup, item.id));
+
+        const marker = new maplibregl.Marker({
+          element: el,
+          anchor: "center",
+          draggable: isMoving,
+        })
+          .setLngLat([item.lng, item.lat])
+          .setPopup(popup)
+          .addTo(map);
+
+        marker.on("dragend", () => {
+          const ll = marker.getLngLat();
+          onMovePlotingItemCoordRef.current(item.id, ll.lat, ll.lng);
+        });
+
+        plotingMarkersRef.current.set(item.id, {
+          marker,
+          lastSig: sig,
+          item,
+        });
+      } else {
+        existing.item = item;
+        existing.marker.setLngLat([item.lng, item.lat]);
+        existing.marker.setDraggable(isMoving);
+        if (existing.lastSig !== sig) {
+          existing.marker.getElement().innerHTML = buildPlotingMarkerHtml(
+            item,
+            { isMoving }
+          );
+          existing.lastSig = sig;
+        }
+        const existingPopup = existing.marker.getPopup();
+        if (existingPopup?.isOpen()) {
+          bindPopupActions(existingPopup, item.id);
+        }
+      }
+    }
+  }, [plotingItems, showPlotingLayer, movingPlotingItemId]);
+
   return (
     <div
       className={`relative h-full w-full ${
-        isPickingRadar || isPlottingRujukan ? "cursor-crosshair" : ""
+        isPickingRadar ||
+        isPlottingRujukan ||
+        isPlottingKegiatanItem ||
+        Boolean(movingPlotingItemId)
+          ? "cursor-crosshair"
+          : ""
       }`}
     >
       <div ref={containerRef} className="h-full w-full" />

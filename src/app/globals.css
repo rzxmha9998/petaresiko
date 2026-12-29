@@ -199,3 +199,10 @@ body {
     animation: ambulance-beacon 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
   }
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
+
