@@ -109,7 +109,7 @@ export default function AdminLiveMapView() {
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showGovHospitalLayer, setShowGovHospitalLayer] = useState(true);
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
-  const [showClinicLayer, setShowClinicLayer] = useState(true);
+  const [showClinicLayer, setShowClinicLayer] = useState(false);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -603,10 +603,10 @@ export default function AdminLiveMapView() {
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "text-zinc-400 hover:text-zinc-200"
             }`}
-            title="Tampilkan / Sembunyikan Puskesmas (Dinkes DKI)"
+            title="Tampilkan / Sembunyikan Puskesmas & Pustu (OSM / Dinkes DKI)"
           >
             <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span>Puskesmas</span>
+            <span>Puskesmas / Pustu</span>
           </button>
           <button
             type="button"
@@ -1489,6 +1489,7 @@ export default function AdminLiveMapView() {
                 <option value="rs_pemerintah">RS Pemerintah</option>
                 <option value="rs_swasta">RS Swasta</option>
                 <option value="puskesmas">Puskesmas</option>
+                <option value="pustu">Pustu / PKM Kel</option>
                 <option value="klinik">Klinik</option>
                 <option value="posko">Pos Kesehatan</option>
                 <option value="lainnya">Lainnya</option>

@@ -562,6 +562,8 @@ export default function AdminRiskMap({
               ["get", "kategori"],
               "puskesmas",
               "icon-puskesmas",
+              "pustu",
+              "icon-puskesmas",
               "rs_pemerintah",
               "icon-rs-pemerintah",
               "rs_swasta",
@@ -629,11 +631,13 @@ export default function AdminRiskMap({
                 ? "RS Swasta"
                 : item.kategori === "puskesmas"
                   ? "Puskesmas"
-                  : item.kategori === "klinik"
-                    ? "Klinik"
-                    : item.kategori === "posko"
-                      ? "Pos Kesehatan"
-                      : "Faskes Lainnya";
+                  : item.kategori === "pustu"
+                    ? "Pustu / PKM Kel"
+                    : item.kategori === "klinik"
+                      ? "Klinik"
+                      : item.kategori === "posko"
+                        ? "Pos Kesehatan"
+                        : "Faskes Lainnya";
 
           const katColor =
             item.kategori === "rs_pemerintah"
@@ -1201,7 +1205,11 @@ export default function AdminRiskMap({
         if (!item.is_valid_coord) return false;
         if (item.kategori === "rs_pemerintah") return showGovHospitalLayer;
         if (item.kategori === "rs_swasta") return showPrivateHospitalLayer;
-        if (item.kategori === "puskesmas" || item.kategori === "posko") {
+        if (
+          item.kategori === "puskesmas" ||
+          item.kategori === "pustu" ||
+          item.kategori === "posko"
+        ) {
           return showClinicLayer;
         }
         return showClinicLayer && Boolean(item.created_by);

@@ -84,6 +84,7 @@ export type TitikRujukanKategori =
   | "rs_pemerintah"
   | "rs_swasta"
   | "puskesmas"
+  | "pustu"
   | "klinik"
   | "posko"
   | "lainnya";
