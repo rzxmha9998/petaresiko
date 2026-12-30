@@ -40,6 +40,7 @@ dependencies:
   geolocator: ^14.2.0
   video_player: ^2.14.1
   permission_handler: ^13.1.1
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:
@@ -69,6 +70,7 @@ flutter:
     - assets/ambulance-marker.png
     - assets/logo-pk3d.png
     - assets/logo-pk3d-foreground.png
+    - assets/ploting/ambulans-pk3d.png
 
 flutter_launcher_icons:
   android: true

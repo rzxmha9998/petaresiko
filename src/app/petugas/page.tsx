@@ -3,9 +3,13 @@ import PetugasTrackerClient from "@/components/petugas/PetugasTrackerClient";
 import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import type {
+  JalurEvakuasi,
+  KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
+  PlotingItem,
   Profile,
+  TitikRujukan,
   ZonaRisiko,
 } from "@/types/database";
 
@@ -44,6 +48,10 @@ export default async function PetugasPage() {
     { data: radarZones },
     { data: peerProfiles },
     { data: recentLocations },
+    { data: titikRujukan },
+    { data: kegiatanList },
+    { data: plotingItems },
+    { data: jalurEvakuasi },
   ] = await Promise.all([
     supabase
       .from("zona_risiko")
@@ -57,6 +65,24 @@ export default async function PetugasPage() {
       .order("is_online", { ascending: false })
       .order("last_seen", { ascending: false }),
     supabase.rpc("get_latest_officer_locations"),
+    supabase
+      .from("titik_rujukan")
+      .select("*")
+      .eq("is_valid_coord", true)
+      .in("kategori", ["rs_pemerintah", "rs_swasta"])
+      .order("nama", { ascending: true }),
+    supabase
+      .from("kegiatan_ploting")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("ploting_items")
+      .select("*")
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("jalur_evakuasi")
+      .select("*")
+      .order("urutan", { ascending: true }),
   ]);
 
   const latestByOfficer = new Map<string, LokasiPetugas>();
@@ -78,6 +104,10 @@ export default async function PetugasPage() {
       initialProfile={profile as Profile}
       initialRadarZones={(radarZones ?? []) as ZonaRisiko[]}
       initialPeers={initialPeers}
+      initialTitikRujukan={(titikRujukan ?? []) as TitikRujukan[]}
+      initialKegiatanList={(kegiatanList ?? []) as KegiatanPloting[]}
+      initialPlotingItems={(plotingItems ?? []) as PlotingItem[]}
+      initialJalurEvakuasi={(jalurEvakuasi ?? []) as JalurEvakuasi[]}
     />
   );
 }

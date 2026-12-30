@@ -268,3 +268,377 @@ String formatWibTime(DateTime? dt) {
   final ss = wib.second.toString().padLeft(2, '0');
   return '$hh:$mm:$ss WIB';
 }
+
+class TitikRujukan {
+  final String id;
+  final String nama;
+  final String kategori;
+  final String? telepon;
+  final String? alamat;
+  final String? keterangan;
+  final double lat;
+  final double lng;
+  final bool isValidCoord;
+
+  const TitikRujukan({
+    required this.id,
+    required this.nama,
+    required this.kategori,
+    this.telepon,
+    this.alamat,
+    this.keterangan,
+    required this.lat,
+    required this.lng,
+    required this.isValidCoord,
+  });
+
+  factory TitikRujukan.fromJson(Map<String, dynamic> json) {
+    return TitikRujukan(
+      id: json['id'] as String,
+      nama: (json['nama'] as String?) ?? 'Faskes',
+      kategori: (json['kategori'] as String?) ?? 'lainnya',
+      telepon: json['telepon'] as String?,
+      alamat: json['alamat'] as String?,
+      keterangan: json['keterangan'] as String?,
+      lat: (json['lat'] as num).toDouble(),
+      lng: (json['lng'] as num).toDouble(),
+      isValidCoord: (json['is_valid_coord'] as bool?) ?? true,
+    );
+  }
+}
+
+class KegiatanPloting {
+  final String id;
+  final String namaKegiatan;
+  final DateTime? createdAt;
+
+  const KegiatanPloting({
+    required this.id,
+    required this.namaKegiatan,
+    this.createdAt,
+  });
+
+  factory KegiatanPloting.fromJson(Map<String, dynamic> json) {
+    return KegiatanPloting(
+      id: json['id'] as String,
+      namaKegiatan: (json['nama_kegiatan'] as String?) ?? 'Kegiatan',
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'] as String)
+          : null,
+    );
+  }
+}
+
+class PlotingItem {
+  final String id;
+  final String kegiatanId;
+  final String tipe;
+  final String nama;
+  final String? badgeColor;
+  final String? keterangan;
+  final double lat;
+  final double lng;
+  final double rotation;
+  final double scale;
+
+  const PlotingItem({
+    required this.id,
+    required this.kegiatanId,
+    required this.tipe,
+    required this.nama,
+    this.badgeColor,
+    this.keterangan,
+    required this.lat,
+    required this.lng,
+    required this.rotation,
+    required this.scale,
+  });
+
+  factory PlotingItem.fromJson(Map<String, dynamic> json) {
+    return PlotingItem(
+      id: json['id'] as String,
+      kegiatanId: (json['kegiatan_id'] as String?) ?? '',
+      tipe: (json['tipe'] as String?) ?? 'tenda',
+      nama: (json['nama'] as String?) ?? 'Titik',
+      badgeColor: json['badge_color'] as String?,
+      keterangan: json['keterangan'] as String?,
+      lat: (json['lat'] as num).toDouble(),
+      lng: (json['lng'] as num).toDouble(),
+      rotation: ((json['rotation'] as num?) ?? 0).toDouble(),
+      scale: ((json['scale'] as num?) ?? 1.0).toDouble(),
+    );
+  }
+}
+
+class EvacuationHospitalManualItem {
+  final String nama;
+  final String jarak;
+
+  const EvacuationHospitalManualItem({
+    required this.nama,
+    required this.jarak,
+  });
+}
+
+class JalurEvakuasi {
+  final String id;
+  final String? kegiatanId;
+  final String namaJalur;
+  final double startLat;
+  final double startLng;
+  final double endLat;
+  final double endLng;
+  final String posisiKartu;
+  final int urutan;
+  final String warna;
+  final String? catatan;
+  final double scale;
+  final List<EvacuationHospitalManualItem> rsTerdekat;
+
+  const JalurEvakuasi({
+    required this.id,
+    this.kegiatanId,
+    required this.namaJalur,
+    required this.startLat,
+    required this.startLng,
+    required this.endLat,
+    required this.endLng,
+    required this.posisiKartu,
+    required this.urutan,
+    required this.warna,
+    this.catatan,
+    required this.scale,
+    required this.rsTerdekat,
+  });
+
+  factory JalurEvakuasi.fromJson(Map<String, dynamic> json) {
+    final rawRs = json['rs_terdekat'];
+    final rsList = <EvacuationHospitalManualItem>[];
+    if (rawRs is List) {
+      for (final entry in rawRs) {
+        if (entry is Map) {
+          final nama = (entry['nama'] ?? '').toString().trim();
+          final jarak = (entry['jarak'] ?? '').toString().trim();
+          if (nama.isNotEmpty) {
+            rsList.add(EvacuationHospitalManualItem(nama: nama, jarak: jarak));
+          }
+        }
+      }
+    }
+    return JalurEvakuasi(
+      id: json['id'] as String,
+      kegiatanId: json['kegiatan_id'] as String?,
+      namaJalur: (json['nama_jalur'] as String?) ?? 'JALUR EVAKUASI',
+      startLat: (json['start_lat'] as num).toDouble(),
+      startLng: (json['start_lng'] as num).toDouble(),
+      endLat: (json['end_lat'] as num).toDouble(),
+      endLng: (json['end_lng'] as num).toDouble(),
+      posisiKartu: (json['posisi_kartu'] as String?) ?? 'kiri',
+      urutan: ((json['urutan'] as num?) ?? 1).toInt(),
+      warna: (json['warna'] as String?) ?? '#E11D48',
+      catatan: json['catatan'] as String?,
+      scale: ((json['scale'] as num?) ?? 1.0).toDouble(),
+      rsTerdekat: rsList,
+    );
+  }
+}
+
+const double _metersPerDegLat = 110540.0;
+
+double _metersPerDegLng(double lat) {
+  return 111320.0 * math.cos(lat * math.pi / 180.0);
+}
+
+List<List<List<double>>> buildBlockArrowPolygonCoords(
+  double startLat,
+  double startLng,
+  double endLat,
+  double endLng, {
+  double scaleFactor = 1.0,
+}) {
+  final midLat = (startLat + endLat) / 2.0;
+  final kx = _metersPerDegLng(midLat);
+  final dx = (endLng - startLng) * kx;
+  final dy = (endLat - startLat) * _metersPerDegLat;
+  final len = math.sqrt(dx * dx + dy * dy);
+
+  if (!len.isFinite || len < 5.0) {
+    const d = 0.0001;
+    return [
+      [
+        [startLng - d, startLat - d],
+        [startLng + d, startLat - d],
+        [startLng + d, startLat + d],
+        [startLng - d, startLat + d],
+        [startLng - d, startLat - d],
+      ]
+    ];
+  }
+
+  final ux = dx / len;
+  final uy = dy / len;
+  final nx = uy;
+  final ny = -ux;
+
+  final safeScale = scaleFactor.clamp(0.35, 3.0);
+  final shaftHalfW = (len * 0.07).clamp(14.0, 24.0) * safeScale;
+  final headHalfW = shaftHalfW * 2.05;
+  final headLen = math.min(
+    len * 0.55,
+    (len * 0.28).clamp(22.0, 56.0) * safeScale.clamp(0.65, 2.2),
+  );
+  final neckDist = math.max(8.0, len - headLen);
+
+  List<double> toLngLat(double mx, double my) => [
+        startLng + mx / kx,
+        startLat + my / _metersPerDegLat,
+      ];
+
+  final baseLeft = toLngLat(-shaftHalfW * nx, -shaftHalfW * ny);
+  final neckLeft = toLngLat(
+    ux * neckDist - shaftHalfW * nx,
+    uy * neckDist - shaftHalfW * ny,
+  );
+  final wingLeft = toLngLat(
+    ux * neckDist - headHalfW * nx,
+    uy * neckDist - headHalfW * ny,
+  );
+  final tip = toLngLat(ux * len, uy * len);
+  final wingRight = toLngLat(
+    ux * neckDist + headHalfW * nx,
+    uy * neckDist + headHalfW * ny,
+  );
+  final neckRight = toLngLat(
+    ux * neckDist + shaftHalfW * nx,
+    uy * neckDist + shaftHalfW * ny,
+  );
+  final baseRight = toLngLat(shaftHalfW * nx, shaftHalfW * ny);
+
+  return [
+    [
+      baseLeft,
+      neckLeft,
+      wingLeft,
+      tip,
+      wingRight,
+      neckRight,
+      baseRight,
+      baseLeft,
+    ]
+  ];
+}
+
+List<double> getArrowShaftMidpointCoord(
+  double startLat,
+  double startLng,
+  double endLat,
+  double endLng, {
+  double scaleFactor = 1.0,
+}) {
+  final midLat = (startLat + endLat) / 2.0;
+  final kx = _metersPerDegLng(midLat);
+  final dx = (endLng - startLng) * kx;
+  final dy = (endLat - startLat) * _metersPerDegLat;
+  final len = math.sqrt(dx * dx + dy * dy);
+  if (!len.isFinite || len < 5.0) {
+    return [
+      startLng + (endLng - startLng) * 0.4,
+      startLat + (endLat - startLat) * 0.4,
+    ];
+  }
+  final safeScale = scaleFactor.clamp(0.35, 3.0);
+  final headLen = math.min(
+    len * 0.55,
+    (len * 0.28).clamp(22.0, 56.0) * safeScale.clamp(0.65, 2.2),
+  );
+  final neckDist = math.max(8.0, len - headLen);
+  final frac = ((neckDist * 0.5) / len).clamp(0.25, 0.42);
+  return [
+    startLng + (endLng - startLng) * frac,
+    startLat + (endLat - startLat) * frac,
+  ];
+}
+
+double computeArrowTextRotateDeg(
+  double startLat,
+  double startLng,
+  double endLat,
+  double endLng,
+) {
+  final midLat = (startLat + endLat) / 2.0;
+  final dx = (endLng - startLng) * _metersPerDegLng(midLat);
+  final dy = (endLat - startLat) * _metersPerDegLat;
+  final azimuth = ((math.atan2(dx, dy) * 180.0) / math.pi + 360.0) % 360.0;
+  var rot = ((azimuth - 90.0 + 540.0) % 360.0) - 180.0;
+  if (rot > 90.0) rot -= 180.0;
+  if (rot < -90.0) rot += 180.0;
+  return rot;
+}
+
+double computeArrowAutoFitTextScale(
+  double startLat,
+  double startLng,
+  double endLat,
+  double endLng,
+  String text, {
+  double scaleFactor = 1.0,
+}) {
+  final midLat = (startLat + endLat) / 2.0;
+  final kx = _metersPerDegLng(midLat);
+  final dx = (endLng - startLng) * kx;
+  final dy = (endLat - startLat) * _metersPerDegLat;
+  final len = math.sqrt(dx * dx + dy * dy);
+  if (!len.isFinite || len < 5.0) return 1.0;
+
+  final safeScale = scaleFactor.clamp(0.35, 3.0);
+  final shaftHalfW = (len * 0.07).clamp(14.0, 24.0) * safeScale;
+  final headLen = math.min(
+    len * 0.55,
+    (len * 0.28).clamp(22.0, 56.0) * safeScale.clamp(0.65, 2.2),
+  );
+  final neckDist = math.max(8.0, len - headLen);
+  final cosLat = math.max(0.2, math.cos(midLat * math.pi / 180.0));
+  final pxPerMeterAtZ17 =
+      (512.0 * math.pow(2.0, 17.0)) / (40075016.686 * cosLat);
+
+  final availLengthPx = neckDist * 0.76 * pxPerMeterAtZ17;
+  final availHeightPx = 2.0 * shaftHalfW * 0.6 * pxPerMeterAtZ17;
+  const baseFontZ17 = 13.0;
+  final charCount = math.max(4, text.trim().length);
+  final baseTextWidthPx = charCount * baseFontZ17 * 0.66;
+  const baseTextHeightPx = baseFontZ17 * 1.15;
+
+  final fitByLength = availLengthPx / baseTextWidthPx;
+  final fitByHeight = availHeightPx / baseTextHeightPx;
+  final maxDesired = (safeScale * 1.05).clamp(0.4, 2.0);
+  return math.min(maxDesired, math.min(fitByLength, fitByHeight)).clamp(0.32, 2.0);
+}
+
+double distancePointToSegmentMeters(
+  double pLat,
+  double pLng,
+  double aLat,
+  double aLng,
+  double bLat,
+  double bLng,
+) {
+  final midLat = (aLat + bLat) / 2.0;
+  final kx = _metersPerDegLng(midLat);
+  final ax = 0.0;
+  final ay = 0.0;
+  final bx = (bLng - aLng) * kx;
+  final by = (bLat - aLat) * _metersPerDegLat;
+  final px = (pLng - aLng) * kx;
+  final py = (pLat - aLat) * _metersPerDegLat;
+
+  final abx = bx - ax;
+  final aby = by - ay;
+  final abLen2 = abx * abx + aby * aby;
+  if (abLen2 <= 1e-6) {
+    return math.sqrt(px * px + py * py);
+  }
+  final t = ((px * abx + py * aby) / abLen2).clamp(0.0, 1.0);
+  final cx = ax + t * abx;
+  final cy = ay + t * aby;
+  return math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+}
