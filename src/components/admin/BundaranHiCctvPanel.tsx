@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Camera,
   Check,
+  CloudDownload,
   ExternalLink,
   Link2,
   Maximize2,
@@ -16,11 +17,13 @@ import {
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  JAKCCTV_PORTAL_URL,
+  PANTAU_CCTV_JAKARTA_URL,
+  buildCctvProxyUrl,
   createDefaultBundaranHiRows,
   detectStreamTypeFromUrl,
   getShortLabelForSlot,
-  mergeWithBundaranHiSpecs,
+  isAllowedStreamHost,
+  mergeWithBundaranHiRows,
   sanitizeDirectStreamUrl,
 } from "@/lib/cctv/bundaranHiCctv";
 import { createClient } from "@/lib/supabase/client";
@@ -61,6 +64,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     const imgEl = imgRef.current;
     let hls: Hls | null = null;
     let cancelled = false;
+    let usedProxyFallback = false;
 
     const cleanupMedia = () => {
       if (hls) {
@@ -107,67 +111,90 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     const handleError = () => {
       if (!cancelled) {
         setPlayerState("error");
-        setErrorMsg("Stream HLS gagal diputar langsung dari browser");
+        setErrorMsg("Stream HLS gagal dimuat");
       }
     };
 
     videoEl.addEventListener("playing", handlePlaying);
     videoEl.addEventListener("error", handleError);
 
-    if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        backBufferLength: 10,
-        maxBufferLength: 15,
-        manifestLoadingTimeOut: 12000,
-        fragLoadingTimeOut: 12000,
-      });
+    const startHls = (sourceUrl: string) => {
+      if (cancelled) return;
+      if (hls) {
+        try {
+          hls.destroy();
+        } catch {
+          // Ignore
+        }
+        hls = null;
+      }
 
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) return;
-        setErrorMsg(null);
-        videoEl
-          .play()
-          .then(() => {
-            if (!cancelled) setPlayerState("playing");
-          })
-          .catch(() => {
-            if (!cancelled) setPlayerState("playing");
-          });
-      });
+      if (Hls.isSupported()) {
+        hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          backBufferLength: 10,
+          maxBufferLength: 15,
+          manifestLoadingTimeOut: 12000,
+          fragLoadingTimeOut: 12000,
+        });
 
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (cancelled) return;
-        if (data.fatal) {
-          setPlayerState("error");
-          setErrorMsg(
-            data.type === Hls.ErrorTypes.NETWORK_ERROR
-              ? "Stream terputus atau diblokir CORS di browser"
-              : "Format stream tidak kompatibel"
-          );
-          try {
-            hls?.destroy();
-          } catch {
-            // Ignore
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (cancelled) return;
+          setErrorMsg(null);
+          videoEl
+            .play()
+            .then(() => {
+              if (!cancelled) setPlayerState("playing");
+            })
+            .catch(() => {
+              if (!cancelled) setPlayerState("playing");
+            });
+        });
+
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (cancelled) return;
+          if (data.fatal) {
+            if (
+              data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+              !usedProxyFallback &&
+              isAllowedStreamHost(activeUrl)
+            ) {
+              usedProxyFallback = true;
+              startHls(buildCctvProxyUrl(activeUrl));
+              return;
+            }
+            setPlayerState("error");
+            setErrorMsg(
+              data.type === Hls.ErrorTypes.NETWORK_ERROR
+                ? "Stream terputus / sedang offline"
+                : "Format stream tidak kompatibel"
+            );
+            try {
+              hls?.destroy();
+            } catch {
+              // Ignore
+            }
+            hls = null;
           }
-          hls = null;
-        }
-      });
+        });
 
-      hls.loadSource(activeUrl);
-      hls.attachMedia(videoEl);
-    } else if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
-      videoEl.src = activeUrl;
-      videoEl.play().catch(() => {});
-    } else {
-      queueMicrotask(() => {
-        if (!cancelled) {
-          setPlayerState("error");
-          setErrorMsg("Browser tidak mendukung pemutaran HLS");
-        }
-      });
-    }
+        hls.loadSource(sourceUrl);
+        hls.attachMedia(videoEl);
+      } else if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
+        videoEl.src = sourceUrl;
+        videoEl.play().catch(() => {});
+      } else {
+        queueMicrotask(() => {
+          if (!cancelled) {
+            setPlayerState("error");
+            setErrorMsg("Browser tidak mendukung pemutaran HLS");
+          }
+        });
+      }
+    };
+
+    startHls(activeUrl);
 
     return () => {
       cancelled = true;
@@ -291,7 +318,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
 interface SlotDraft {
   slot_key: CctvSlotKey;
   nama: string;
-  kode_kamera: "CCTV-01" | "CCTV-02";
+  kode_kamera: string;
   urutan: number;
   stream_url: string;
   stream_type: CctvStreamType;
@@ -307,6 +334,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
     createDefaultBundaranHiRows()
   );
   const [loading, setLoading] = useState(true);
+  const [syncingPantau, setSyncingPantau] = useState(false);
   const [dbError, setDbError] = useState<string | null>(null);
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
   const [fullscreenSlotKey, setFullscreenSlotKey] =
@@ -331,15 +359,15 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
       if (error) {
         throw error;
       }
-      setCameras(mergeWithBundaranHiSpecs(data as CctvBundaranHiRow[] | null));
+      setCameras(mergeWithBundaranHiRows(data as CctvBundaranHiRow[] | null));
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : "Gagal membaca konfigurasi CCTV dari Supabase";
+          : "Gagal membaca daftar CCTV Bundaran HI dari Supabase";
       setDbError(msg);
       setCameras((prev) =>
-        prev.length === 8 ? prev : createDefaultBundaranHiRows()
+        prev.length > 0 ? prev : createDefaultBundaranHiRows()
       );
     } finally {
       setLoading(false);
@@ -383,6 +411,38 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [fullscreenSlotKey, configModalOpen]);
+
+  const handleSyncPantauCctv = async () => {
+    setSyncingPantau(true);
+    setDbError(null);
+    try {
+      const res = await fetch("/api/cctv-bundaran-hi", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        cameras?: CctvBundaranHiRow[];
+      };
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error ?? "Gagal menyinkronkan PantauCCTV");
+      }
+      if (Array.isArray(json.cameras)) {
+        setCameras(mergeWithBundaranHiRows(json.cameras));
+      } else {
+        await loadCameras();
+      }
+    } catch (err) {
+      setDbError(
+        err instanceof Error
+          ? err.message
+          : "Gagal sinkronisasi dari pantaucctv.com"
+      );
+    } finally {
+      setSyncingPantau(false);
+    }
+  };
 
   const openConfigModal = () => {
     setSaveError(null);
@@ -440,7 +500,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         throw error;
       }
 
-      setCameras(mergeWithBundaranHiSpecs(data as CctvBundaranHiRow[] | null));
+      setCameras(mergeWithBundaranHiRows(data as CctvBundaranHiRow[] | null));
       setReloadTokens((prev) => {
         const next: Record<string, number> = { ...prev };
         for (const d of drafts) {
@@ -495,24 +555,37 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               <h2 className="truncate text-xs font-bold tracking-tight text-white sm:text-sm">
                 CCTV Bundaran HI
               </h2>
-              <span className="rounded-md border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-sky-300">
-                {configuredCount}/8 Terpasang
+              <span className="rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-300">
+                {configuredCount}/{cameras.length} Aktif
               </span>
-              {loading && (
+              {(loading || syncingPantau) && (
                 <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
                   <RefreshCw className="h-3 w-3 animate-spin" />
-                  Sinkronisasi...
+                  {syncingPantau ? "Sync PantauCCTV..." : "Memuat..."}
                 </span>
               )}
             </div>
             <p className="truncate text-[10px] text-slate-400">
-              Direct Client-Side Playback (8 kamera MH. Thamrin C08, C01, C02,
-              C09)
+              Sumber PantauCCTV — Filter Koridor Bundaran HI / Jl. MH. Thamrin /
+              Kebon Kacang (Direct HLS)
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void handleSyncPantauCctv()}
+            disabled={syncingPantau}
+            title="Ambil ulang daftar kamera terbaru sekitar Bundaran HI dari pantaucctv.com/?city=jakarta"
+            className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+          >
+            <CloudDownload
+              className={`h-3.5 w-3.5 ${syncingPantau ? "animate-pulse" : ""}`}
+            />
+            <span className="hidden md:inline">Sync PantauCCTV</span>
+          </button>
+
           <button
             type="button"
             onClick={openConfigModal}
@@ -544,13 +617,13 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
           </button>
 
           <a
-            href={JAKCCTV_PORTAL_URL}
+            href={PANTAU_CCTV_JAKARTA_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-sky-500/40 hover:text-sky-200"
           >
             <ExternalLink className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Portal JakCCTV</span>
+            <span className="hidden sm:inline">PantauCCTV</span>
           </a>
 
           <button
@@ -564,7 +637,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         </div>
       </div>
 
-      {/* Supabase read error banner (only shown if Supabase query itself failed) */}
+      {/* Supabase error banner (only shown if Supabase/sync query itself failed) */}
       {dbError && (
         <div className="flex items-center gap-2 border-b border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-200 sm:px-4">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
@@ -572,14 +645,14 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         </div>
       )}
 
-      {/* 8-Camera Grid (4x2 Desktop, 2-col Tablet, 1-col Mobile) */}
+      {/* Camera Grid (4-col Desktop, 2-col Tablet, 1-col Mobile) */}
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {cameras.map((cam) => {
             const isCctv01 = cam.kode_kamera === "CCTV-01";
             const hasStream = Boolean(sanitizeDirectStreamUrl(cam.stream_url));
             const isStreamingInFullscreen = fullscreenSlotKey === cam.slot_key;
-            const shortLabel = getShortLabelForSlot(cam.slot_key);
+            const shortLabel = getShortLabelForSlot(cam.slot_key, cam.nama);
 
             return (
               <div
@@ -741,7 +814,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         </div>
       )}
 
-      {/* Modal "Atur Link Stream" (Admin Edit 8 Slot Supabase) */}
+      {/* Modal "Atur Link Stream" (Admin Edit Slot Supabase) */}
       {configModalOpen && (
         <div
           role="dialog"
@@ -760,21 +833,21 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                 <div className="flex items-center gap-2">
                   <Link2 className="h-4 w-4 text-sky-400" />
                   <h3 className="text-sm font-bold text-white sm:text-base">
-                    Atur Link Stream — 8 Kamera Bundaran HI
+                    Atur Link Stream — Kamera Bundaran HI ({drafts.length} Slot)
                   </h3>
                 </div>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Simpan URL stream asli (`.m3u8` HLS, Iframe embed, atau MJPEG)
-                  dari{" "}
+                  Sumber utama terisi otomatis dari{" "}
                   <a
-                    href={JAKCCTV_PORTAL_URL}
+                    href={PANTAU_CCTV_JAKARTA_URL}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-semibold text-sky-400 underline underline-offset-2"
                   >
-                    jakcctv.jakarta.go.id/publik
+                    pantaucctv.com/?city=jakarta
                   </a>{" "}
-                  agar diputar langsung di browser admin tanpa proxy Vercel.
+                  (filter koridor Bundaran HI / Jl. MH. Thamrin). Admin dapat
+                  mengubah atau mengganti link kapan saja.
                 </p>
               </div>
               <button
@@ -856,7 +929,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                           )
                         );
                       }}
-                      placeholder="https://.../playlist.m3u8 atau URL embed/MJPEG"
+                      placeholder="https://.../index.m3u8 atau URL stream"
                       className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
                     />
                     {slot.stream_url && (
@@ -897,9 +970,8 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
 
             <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/60 px-4 py-3 sm:px-5">
               <span className="text-[11px] text-slate-400">
-                Tips: Buka JakCCTV di tab browser lokal, tekan F12 → Network →
-                filter <code className="text-sky-300">m3u8</code> untuk menyalin
-                URL stream asli.
+                Perubahan tersimpan di Supabase &amp; langsung menyinkronkan
+                pemutaran di browser.
               </span>
               <div className="flex shrink-0 items-center gap-2">
                 <button
@@ -920,7 +992,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                     <Check className="h-3.5 w-3.5" />
                   )}
                   <span>
-                    {savingConfig ? "Menyimpan..." : "Simpan 8 Link Stream"}
+                    {savingConfig ? "Menyimpan..." : "Simpan Link Stream"}
                   </span>
                 </button>
               </div>
