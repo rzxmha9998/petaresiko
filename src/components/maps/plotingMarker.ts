@@ -25,7 +25,7 @@ export const PLOTING_ASSET_CATALOG: PlotingAssetMeta[] = [
     tipe: "ambulans_pk3d",
     label: "Ambulans PK3D",
     shortLabel: "PK3D",
-    iconSrc: "/images/ploting/ambulans-pk3d.svg",
+    iconSrc: "/images/ploting/ambulans-pk3d.png",
     defaultColor: "#EC4899",
     defaultNamePlaceholder: "Contoh: PKD JOHAR BARU / RSUD TEBET",
     accentClass: "border-pink-500/40 bg-pink-500/15 text-pink-300",
@@ -136,8 +136,8 @@ export function buildPlotingMarkerHtml(
 
   // Tenda Medis, Ambulans PK3D, Ambulans Dinkes
   const isTent = item.tipe === "tenda";
-  const imgWidth = isTent ? 44 : 50;
-  const imgHeight = isTent ? 44 : 32;
+  const imgWidth = isTent ? "44px" : item.tipe === "ambulans_pk3d" ? "56px" : "52px";
+  const imgHeight = isTent ? "44px" : "auto";
 
   return `
     <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;${movingRing}">
@@ -145,7 +145,7 @@ export function buildPlotingMarkerHtml(
         <img
           src="${meta.iconSrc}"
           alt="${escapeHtml(meta.label)}"
-          style="width:${imgWidth}px;height:${imgHeight}px;object-fit:contain;filter:drop-shadow(0 3px 5px rgba(0,0,0,0.65));display:block;"
+          style="width:${imgWidth};height:${imgHeight};object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.75)) drop-shadow(0 0 2px rgba(255,255,255,0.25));display:block;"
         />
       </div>
       <div style="margin-top:2px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeColor};color:#ffffff;font-size:10px;font-weight:800;line-height:1.25;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);">

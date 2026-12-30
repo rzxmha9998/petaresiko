@@ -51,9 +51,9 @@ export default function PlotingSummaryCard({
         <div className="flex items-center justify-between gap-3 rounded-lg bg-sky-50/90 px-2.5 py-2 ring-1 ring-sky-200/80">
           <div className="flex items-center gap-2.5">
             <img
-              src="/images/ploting/ambulans-pk3d.svg"
+              src="/images/ploting/ambulans-pk3d.png"
               alt="Ambulans PK3D"
-              className="h-8 w-12 shrink-0 object-contain"
+              className="h-auto w-14 shrink-0 object-contain drop-shadow-sm"
             />
             <span className="text-xs font-extrabold tracking-wide text-sky-900">
               PK3D
