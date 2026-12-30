@@ -22,19 +22,47 @@ export default function PlotingSummaryCard({
   const vipCount = items.filter((i) => i.tipe === "vip").length;
 
   const isBriefing = variant === "briefing";
+  const isKrisis = kegiatan.kategori === "krisis_kesehatan";
+  const isPublished = Boolean(kegiatan.is_published_to_petugas);
 
   return (
     <div
-      className={`rounded-xl border-2 border-dashed border-teal-500 bg-white text-slate-900 shadow-lg ${
-        isBriefing ? "p-4" : "p-3.5"
-      }`}
+      className={`rounded-xl border-2 border-dashed ${
+        isKrisis ? "border-rose-500" : "border-teal-500"
+      } bg-white text-slate-900 shadow-lg ${isBriefing ? "p-4" : "p-3.5"}`}
     >
-      <div className="border-b-2 border-teal-500/80 pb-2 text-center">
+      <div
+        className={`border-b-2 pb-2 text-center ${
+          isKrisis ? "border-rose-500/80" : "border-teal-500/80"
+        }`}
+      >
         <div className="text-[10px] font-bold uppercase tracking-widest text-teal-700">
           PK3D Dinkes DKI Jakarta
         </div>
+        <div className="mt-1 flex flex-wrap items-center justify-center gap-1">
+          <span
+            className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide ${
+              isKrisis
+                ? "bg-rose-100 text-rose-700 ring-1 ring-rose-300"
+                : "bg-teal-100 text-teal-800 ring-1 ring-teal-300"
+            }`}
+          >
+            {isKrisis ? "Plotingan Krisis Kesehatan" : "Ploting Kegiatan"}
+          </span>
+          {!isBriefing && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wide ${
+                isPublished
+                  ? "bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300"
+                  : "bg-amber-100 text-amber-800 ring-1 ring-amber-300"
+              }`}
+            >
+              {isPublished ? "Live di Petugas" : "Draft Admin"}
+            </span>
+          )}
+        </div>
         <h3
-          className={`mt-0.5 font-black uppercase tracking-wide text-slate-900 ${
+          className={`mt-1 font-black uppercase tracking-wide text-slate-900 ${
             isBriefing ? "text-base" : "text-sm"
           }`}
         >

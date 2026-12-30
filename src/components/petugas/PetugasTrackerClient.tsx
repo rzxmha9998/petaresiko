@@ -164,20 +164,30 @@ export default function PetugasTrackerClient({
     initialJalurPipaGas
   );
 
-  const activeKegiatanId = kegiatanList[0]?.id ?? null;
+  const publishedKegiatanIds = useMemo(
+    () =>
+      new Set(
+        kegiatanList
+          .filter((k) => Boolean(k.is_published_to_petugas))
+          .map((k) => k.id)
+      ),
+    [kegiatanList]
+  );
+
   const activePlotingItems = useMemo(() => {
-    if (!activeKegiatanId) return plotingItems;
-    return plotingItems.filter((item) => item.kegiatan_id === activeKegiatanId);
-  }, [plotingItems, activeKegiatanId]);
+    if (publishedKegiatanIds.size === 0) return [];
+    return plotingItems.filter((item) =>
+      publishedKegiatanIds.has(item.kegiatan_id)
+    );
+  }, [plotingItems, publishedKegiatanIds]);
 
   const activeJalurEvakuasi = useMemo(() => {
-    if (!activeKegiatanId) return jalurEvakuasiList;
     return jalurEvakuasiList.filter(
-      (j) => j.kegiatan_id === activeKegiatanId || j.kegiatan_id === null
+      (j) => !j.kegiatan_id || publishedKegiatanIds.has(j.kegiatan_id)
     );
-  }, [jalurEvakuasiList, activeKegiatanId]);
+  }, [jalurEvakuasiList, publishedKegiatanIds]);
 
-  const [basemap, setBasemap] = useState<BasemapId>("dark");
+  const [basemap, setBasemap] = useState<BasemapId>("esri_gis");
   const [basemapMenuOpen, setBasemapMenuOpen] = useState(false);
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
@@ -649,11 +659,18 @@ export default function PetugasTrackerClient({
         });
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "zona_risiko" }, (payload) => {
-        if (payload.eventType === "INSERT") {
-          setRadarZones((prev) => [payload.new as ZonaRisiko, ...prev]);
-        } else if (payload.eventType === "UPDATE") {
+        if (payload.eventType === "INSERT" || payload.eventType === "UPDATE") {
           const z = payload.new as ZonaRisiko;
-          setRadarZones((prev) => prev.map((x) => (x.id === z.id ? z : x)));
+          if (!z.is_published_to_petugas) {
+            setRadarZones((prev) => prev.filter((x) => x.id !== z.id));
+            return;
+          }
+          setRadarZones((prev) => {
+            const exists = prev.some((x) => x.id === z.id);
+            return exists
+              ? prev.map((x) => (x.id === z.id ? z : x))
+              : [z, ...prev];
+          });
         } else if (payload.eventType === "DELETE") {
           const oldRow = payload.old as { id: string };
           setRadarZones((prev) => prev.filter((x) => x.id !== oldRow.id));
@@ -681,12 +698,40 @@ export default function PetugasTrackerClient({
         }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "kegiatan_ploting" }, (payload) => {
-        if (payload.eventType === "INSERT") {
+        if (payload.eventType === "INSERT" || payload.eventType === "UPDATE") {
           const row = payload.new as KegiatanPloting;
-          setKegiatanList((prev) => [row, ...prev.filter((x) => x.id !== row.id)]);
-        } else if (payload.eventType === "UPDATE") {
-          const row = payload.new as KegiatanPloting;
-          setKegiatanList((prev) => prev.map((x) => (x.id === row.id ? row : x)));
+          if (!row.is_published_to_petugas) {
+            setKegiatanList((prev) => prev.filter((x) => x.id !== row.id));
+            return;
+          }
+          setKegiatanList((prev) => {
+            const exists = prev.some((x) => x.id === row.id);
+            return exists
+              ? prev.map((x) => (x.id === row.id ? row : x))
+              : [row, ...prev];
+          });
+          // Ambil ulang child items/jalur agar kegiatan yang baru dipublish langsung terisi penuh
+          void Promise.all([
+            supabase.from("ploting_items").select("*").eq("kegiatan_id", row.id),
+            supabase.from("jalur_evakuasi").select("*").eq("kegiatan_id", row.id),
+          ]).then(([pRes, jRes]) => {
+            if (pRes.data) {
+              const incoming = pRes.data as PlotingItem[];
+              setPlotingItems((prev) => [
+                ...prev.filter((i) => i.kegiatan_id !== row.id),
+                ...incoming,
+              ]);
+            }
+            if (jRes.data) {
+              const incoming = jRes.data as JalurEvakuasi[];
+              setJalurEvakuasiList((prev) =>
+                [
+                  ...prev.filter((j) => j.kegiatan_id !== row.id),
+                  ...incoming,
+                ].sort((a, b) => a.urutan - b.urutan)
+              );
+            }
+          });
         } else if (payload.eventType === "DELETE") {
           const oldRow = payload.old as { id: string };
           setKegiatanList((prev) => prev.filter((x) => x.id !== oldRow.id));
@@ -1011,7 +1056,7 @@ export default function PetugasTrackerClient({
         {basemapMenuOpen && (
           <div
             ref={basemapMenuRef}
-            className="absolute right-2.5 top-14 z-[420] w-40 rounded-xl border border-zinc-800 bg-[#0d1118] p-1.5"
+            className="absolute right-2.5 top-14 z-[420] w-48 rounded-xl border border-zinc-800 bg-[#0d1118] p-1.5 shadow-xl"
           >
             {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
               <button
@@ -1022,7 +1067,7 @@ export default function PetugasTrackerClient({
                   setBasemap(id);
                   setBasemapMenuOpen(false);
                 }}
-                className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
+                className={`flex min-h-[38px] w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
                   basemap === id
                     ? "bg-sky-500 text-zinc-950"
                     : "text-zinc-300 hover:bg-zinc-800"
@@ -1046,7 +1091,7 @@ export default function PetugasTrackerClient({
               setFocusTrigger((n) => n + 1);
             }}
             disabled={latitude === null}
-            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800 disabled:opacity-40"
           >
             <LocateFixed className="h-3.5 w-3.5 text-sky-400" />
             <span>Lokasi Saya</span>
@@ -1057,7 +1102,7 @@ export default function PetugasTrackerClient({
               tapScale(e.currentTarget);
               setJakartaTrigger((n) => n + 1);
             }}
-            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-2.5 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
+            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-800 bg-[#0d1118] px-3 py-1.5 text-xs font-semibold text-zinc-100 hover:bg-zinc-800"
             title="Fokus DKI Jakarta"
           >
             <Crosshair className="h-3.5 w-3.5 text-emerald-400" />
@@ -1069,7 +1114,7 @@ export default function PetugasTrackerClient({
               tapScale(e.currentTarget);
               setShowPeersDrawer((v) => !v);
             }}
-            className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+            className={`inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
               showPeersDrawer
                 ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                 : "border-zinc-800 bg-[#0d1118] text-zinc-100 hover:bg-zinc-800"

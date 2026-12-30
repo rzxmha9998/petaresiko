@@ -12,6 +12,7 @@ import {
   Crosshair,
   ExternalLink,
   Eye,
+  EyeOff,
   Flag,
   Flame,
   Gauge,
@@ -44,7 +45,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { toPng } from "html-to-image";
 import { useAdminData } from "@/components/admin/AdminContext";
 import EvacuationInfographicOverlay from "@/components/admin/EvacuationInfographicOverlay";
 import PlotingSummaryCard from "@/components/admin/PlotingSummaryCard";
@@ -80,6 +80,7 @@ import type {
   EvacuationHospitalManualItem,
   JalurEvakuasi,
   JalurPipaGas,
+  KegiatanKategori,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
@@ -89,6 +90,7 @@ import type {
   TekananPipaGas,
   TitikRujukan,
   TitikRujukanKategori,
+  ZonaRisiko,
 } from "@/types/database";
 
 const AdminRiskMap = dynamic(() => import("@/components/maps/AdminRiskMap"), {
@@ -136,11 +138,13 @@ export default function AdminLiveMapView() {
     forceOfficerOffline,
     fetchOfficerRoute,
     saveConcentricRadarGroup,
+    toggleRadarPublish,
     deleteRadarZone,
     createTitikRujukan,
     updateTitikRujukan,
     deleteTitikRujukan,
     createKegiatanPloting,
+    toggleKegiatanPublish,
     deleteKegiatanPloting,
     createPlotingItem,
     updatePlotingItem,
@@ -168,7 +172,7 @@ export default function AdminLiveMapView() {
   const [searchQuery, setSearchQuery] = useState("");
   const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
 
-  const [basemap, setBasemap] = useState<BasemapId>("dark");
+  const [basemap, setBasemap] = useState<BasemapId>("esri_gis");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
   const [showRadarLayer, setShowRadarLayer] = useState(true);
   const [showGovHospitalLayer, setShowGovHospitalLayer] = useState(true);
@@ -298,9 +302,13 @@ export default function AdminLiveMapView() {
 
   const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
   const [kegiatanNama, setKegiatanNama] = useState("");
+  const [kegiatanKategori, setKegiatanKategori] =
+    useState<KegiatanKategori>("kegiatan");
   const [kegiatanKeterangan, setKegiatanKeterangan] = useState("");
   const [savingKegiatan, setSavingKegiatan] = useState(false);
   const [kegiatanError, setKegiatanError] = useState<string | null>(null);
+  const [publishingTargetId, setPublishingTargetId] = useState<string | null>(null);
+  const [mobileDockExpanded, setMobileDockExpanded] = useState(false);
 
   const [plotingItemModalOpen, setPlotingItemModalOpen] = useState(false);
   const [editingPlotingItem, setEditingPlotingItem] =
@@ -824,6 +832,7 @@ export default function AdminLiveMapView() {
 
   const handleOpenCreateKegiatan = () => {
     setKegiatanNama("");
+    setKegiatanKategori("kegiatan");
     setKegiatanKeterangan("");
     setKegiatanError(null);
     setKegiatanModalOpen(true);
@@ -840,10 +849,12 @@ export default function AdminLiveMapView() {
     try {
       const created = await createKegiatanPloting({
         nama_kegiatan: kegiatanNama.trim().toUpperCase(),
+        kategori: kegiatanKategori,
         keterangan: kegiatanKeterangan.trim() || null,
         center_lat: Number(mapViewportRef.current.lat.toFixed(6)),
         center_lng: Number(mapViewportRef.current.lng.toFixed(6)),
         zoom: Number(mapViewportRef.current.zoom.toFixed(2)),
+        is_published_to_petugas: false,
       });
       setActiveKegiatanId(created.id);
       setShowPlotingLayer(true);
@@ -856,6 +867,40 @@ export default function AdminLiveMapView() {
       );
     } finally {
       setSavingKegiatan(false);
+    }
+  };
+
+  const handleToggleKegiatanPublish = async (kegiatan: KegiatanPloting) => {
+    setPublishingTargetId(kegiatan.id);
+    try {
+      await toggleKegiatanPublish(
+        kegiatan.id,
+        !Boolean(kegiatan.is_published_to_petugas)
+      );
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah status tampil ke petugas."
+      );
+    } finally {
+      setPublishingTargetId(null);
+    }
+  };
+
+  const handleToggleRadarPublish = async (zone: ZonaRisiko) => {
+    const targetKey = zone.group_id ?? zone.id;
+    setPublishingTargetId(targetKey);
+    try {
+      await toggleRadarPublish(zone, !Boolean(zone.is_published_to_petugas));
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah status tampil radar ke petugas."
+      );
+    } finally {
+      setPublishingTargetId(null);
     }
   };
 
@@ -1269,6 +1314,7 @@ export default function AdminLiveMapView() {
     setExportingPng(true);
     setExportError(null);
     try {
+      const { toPng } = await import("html-to-image");
       const dataUrl = await toPng(target, {
         pixelRatio: 2,
         cacheBust: false,
@@ -1724,6 +1770,8 @@ export default function AdminLiveMapView() {
                     const count = plotingItems.filter(
                       (i) => i.kegiatan_id === k.id
                     ).length;
+                    const isKrisis = k.kategori === "krisis_kesehatan";
+                    const isPublished = Boolean(k.is_published_to_petugas);
                     return (
                       <button
                         key={k.id}
@@ -1739,7 +1787,29 @@ export default function AdminLiveMapView() {
                             : "text-slate-300 hover:bg-white/5 hover:text-white"
                         }`}
                       >
-                        <span className="truncate">{k.nama_kegiatan}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate">{k.nama_kegiatan}</div>
+                          <div className="mt-0.5 flex items-center gap-1 text-[9.5px]">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-bold ${
+                                isKrisis
+                                  ? "bg-rose-500/20 text-rose-300"
+                                  : "bg-teal-500/15 text-teal-300"
+                              }`}
+                            >
+                              {isKrisis ? "Krisis" : "Kegiatan"}
+                            </span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-bold ${
+                                isPublished
+                                  ? "bg-emerald-500/20 text-emerald-300"
+                                  : "bg-amber-500/20 text-amber-300"
+                              }`}
+                            >
+                              {isPublished ? "Live" : "Draft"}
+                            </span>
+                          </div>
+                        </div>
                         <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-300">
                           {count}
                         </span>
@@ -2224,19 +2294,22 @@ export default function AdminLiveMapView() {
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Gaya Peta
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
                       <button
                         key={id}
                         type="button"
                         onClick={() => setBasemap(id)}
-                        className={`btn-tactile cursor-pointer rounded-xl border px-2 py-2 text-[11px] font-semibold transition-colors ${
+                        className={`btn-tactile cursor-pointer rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                          id === "esri_gis" ? "col-span-2" : ""
+                        } ${
                           basemap === id
                             ? "border-sky-400/60 bg-sky-500 text-slate-950 shadow-sm"
                             : "border-white/5 bg-slate-950/60 text-slate-300 hover:border-white/15 hover:text-white"
                         }`}
                       >
                         {BASEMAPS[id].label}
+                        {id === "esri_gis" ? " (Utama)" : ""}
                       </button>
                     ))}
                   </div>
@@ -2444,8 +2517,26 @@ export default function AdminLiveMapView() {
             </div>
           )}
 
-          {/* Action Dock Pill Bar */}
-          <div className="thin-scroll flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-slate-900/85 p-1.5 shadow-2xl backdrop-blur-md">
+          {/* Action Dock Pill Bar — Mobile compact FAB toggle + full dock on md+ */}
+          <div className="mb-1 flex justify-center md:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileDockExpanded((v) => !v)}
+              className="btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-900/95 px-4 py-2 text-xs font-bold text-slate-100 shadow-2xl"
+            >
+              {mobileDockExpanded ? (
+                <X className="h-3.5 w-3.5 text-rose-400" />
+              ) : (
+                <Plus className="h-3.5 w-3.5 text-teal-400" />
+              )}
+              <span>{mobileDockExpanded ? "Tutup Aksi" : "Aksi Admin"}</span>
+            </button>
+          </div>
+          <div
+            className={`thin-scroll max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-slate-900/90 p-1.5 shadow-2xl backdrop-blur-md ${
+              mobileDockExpanded ? "flex" : "hidden md:flex"
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -2701,7 +2792,7 @@ export default function AdminLiveMapView() {
                 {kegiatanPlotingList.length > 0 && (
                   <div className="space-y-1.5">
                     <label className="block text-[10.5px] font-semibold text-zinc-400">
-                      Pilih Kegiatan Aktif
+                      Pilih Kegiatan / Krisis Kesehatan Aktif
                     </label>
                     <select
                       value={activeKegiatanId ?? ""}
@@ -2710,7 +2801,11 @@ export default function AdminLiveMapView() {
                     >
                       {kegiatanPlotingList.map((k) => (
                         <option key={k.id} value={k.id}>
-                          PLOTING {k.nama_kegiatan}
+                          {k.kategori === "krisis_kesehatan"
+                            ? "[KRISIS]"
+                            : "[KEGIATAN]"}{" "}
+                          {k.nama_kegiatan} •{" "}
+                          {k.is_published_to_petugas ? "Live Petugas" : "Draft"}
                         </option>
                       ))}
                     </select>
@@ -2724,6 +2819,50 @@ export default function AdminLiveMapView() {
                       items={activePlotingItems}
                       variant="panel"
                     />
+
+                    {/* Sakelar Kontrol Publikasi ke Akun Petugas */}
+                    <div className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-zinc-300">
+                          Visibilitas Akun Petugas
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            activeKegiatan.is_published_to_petugas
+                              ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/40"
+                              : "bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/40"
+                          }`}
+                        >
+                          {activeKegiatan.is_published_to_petugas
+                            ? "Live di Petugas"
+                            : "Draft Admin"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={publishingTargetId === activeKegiatan.id}
+                        onClick={() =>
+                          void handleToggleKegiatanPublish(activeKegiatan)
+                        }
+                        className={`btn-tactile mt-2 flex min-h-[38px] w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold transition-colors disabled:opacity-60 ${
+                          activeKegiatan.is_published_to_petugas
+                            ? "border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                            : "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
+                        }`}
+                      >
+                        {activeKegiatan.is_published_to_petugas ? (
+                          <>
+                            <EyeOff className="h-3.5 w-3.5" />
+                            <span>Sembunyikan dari Petugas</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="h-3.5 w-3.5" />
+                            <span>Tampilkan ke Petugas</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
 
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
@@ -3543,36 +3682,76 @@ export default function AdminLiveMapView() {
                 )}
 
                 <div className="space-y-2">
-                  {radarZones.map((zone) => (
-                    <div
-                      key={zone.id}
-                      className="flex items-center justify-between rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-zinc-100">
-                          {zone.nama_zona}
-                        </div>
-                        <div className="text-[11px] text-zinc-400">
-                          {zone.tingkat_risiko} •{" "}
-                          {zone.inner_radius_meter > 0
-                            ? `${zone.inner_radius_meter}–${zone.radius_meter} m`
-                            : `${zone.radius_meter} m`}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void deleteRadarZone(zone)}
-                        className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
-                        title={
-                          zone.group_id
-                            ? "Hapus grup 3 cincin zona"
-                            : "Hapus zona"
-                        }
+                  {radarZones.map((zone) => {
+                    const isPublished = Boolean(zone.is_published_to_petugas);
+                    const targetKey = zone.group_id ?? zone.id;
+                    return (
+                      <div
+                        key={zone.id}
+                        className="space-y-2 rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-xs"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="truncate font-semibold text-zinc-100">
+                              {zone.nama_zona}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                              <span>
+                                {zone.tingkat_risiko} •{" "}
+                                {zone.inner_radius_meter > 0
+                                  ? `${zone.inner_radius_meter}–${zone.radius_meter} m`
+                                  : `${zone.radius_meter} m`}
+                              </span>
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                  isPublished
+                                    ? "bg-emerald-500/15 text-emerald-300"
+                                    : "bg-amber-500/15 text-amber-300"
+                                }`}
+                              >
+                                {isPublished ? "Live di Petugas" : "Draft Admin"}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void deleteRadarZone(zone)}
+                            className="cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
+                            title={
+                              zone.group_id
+                                ? "Hapus grup 3 cincin zona"
+                                : "Hapus zona"
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={publishingTargetId === targetKey}
+                          onClick={() => void handleToggleRadarPublish(zone)}
+                          className={`btn-tactile flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10.5px] font-bold transition-colors disabled:opacity-60 ${
+                            isPublished
+                              ? "border border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                              : "bg-emerald-500/90 text-slate-950 hover:bg-emerald-400"
+                          }`}
+                        >
+                          {isPublished ? (
+                            <>
+                              <EyeOff className="h-3 w-3" />
+                              <span>Sembunyikan dari Petugas</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3 w-3" />
+                              <span>Tampilkan ke Petugas</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -4118,11 +4297,47 @@ export default function AdminLiveMapView() {
       <ModalShell
         open={kegiatanModalOpen}
         onClose={() => setKegiatanModalOpen(false)}
-        title="Buat Kegiatan Ploting Baru"
-        subtitle="Nama kegiatan otomatis menjadi judul ringkasan di panel kiri dan mode briefing."
+        title="Buat Plotingan Baru"
+        subtitle="Pilih kategori Ploting Kegiatan atau Plotingan Krisis Kesehatan. Status awal otomatis Draft Admin."
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSaveKegiatan} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1.5 block font-semibold text-zinc-300">
+              Kategori Plotingan *
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setKegiatanKategori("kegiatan")}
+                className={`cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors ${
+                  kegiatanKategori === "kegiatan"
+                    ? "border-teal-400 bg-teal-500/20 text-teal-200"
+                    : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <div className="font-bold">Ploting Kegiatan</div>
+                <div className="text-[10px] opacity-80">
+                  Pam event / posko siaga
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setKegiatanKategori("krisis_kesehatan")}
+                className={`cursor-pointer rounded-xl border px-3 py-2 text-left transition-colors ${
+                  kegiatanKategori === "krisis_kesehatan"
+                    ? "border-rose-400 bg-rose-500/20 text-rose-200"
+                    : "border-zinc-700 bg-zinc-900/70 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <div className="font-bold">Plotingan Krisis Kesehatan</div>
+                <div className="text-[10px] opacity-80">
+                  Bencana / KLB / kegawatdaruratan
+                </div>
+              </button>
+            </div>
+          </div>
+
           <div>
             <label className="mb-1 block font-semibold text-zinc-300">
               Nama Kegiatan *
@@ -4133,7 +4348,11 @@ export default function AdminLiveMapView() {
               autoFocus
               value={kegiatanNama}
               onChange={(e) => setKegiatanNama(e.target.value)}
-              placeholder="Contoh: BUNDARAN HI"
+              placeholder={
+                kegiatanKategori === "krisis_kesehatan"
+                  ? "Contoh: KRISIS BANJIR KAMPUNG MELAYU"
+                  : "Contoh: BUNDARAN HI"
+              }
               className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 uppercase text-zinc-100 placeholder:normal-case placeholder:text-zinc-500 focus:border-teal-500 focus:outline-none"
             />
           </div>

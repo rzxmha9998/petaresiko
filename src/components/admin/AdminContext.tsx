@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/client";
 import type {
   JalurEvakuasi,
   JalurPipaGas,
+  KegiatanKategori,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
@@ -56,10 +57,12 @@ export interface TitikRujukanInput {
 
 export interface KegiatanPlotingInput {
   nama_kegiatan: string;
+  kategori?: KegiatanKategori;
   keterangan?: string | null;
   center_lat?: number | null;
   center_lng?: number | null;
   zoom?: number;
+  is_published_to_petugas?: boolean;
 }
 
 export interface PlotingItemInput {
@@ -119,6 +122,7 @@ interface AdminContextValue {
   forceOfficerOffline: (officerId: string) => Promise<void>;
   fetchOfficerRoute: (officerId: string) => Promise<LokasiPetugas[]>;
   saveConcentricRadarGroup: (input: ConcentricRadarInput) => Promise<void>;
+  toggleRadarPublish: (zone: ZonaRisiko, published: boolean) => Promise<void>;
   deleteRadarZone: (zone: ZonaRisiko) => Promise<void>;
   createTitikRujukan: (input: TitikRujukanInput) => Promise<TitikRujukan>;
   updateTitikRujukan: (id: string, input: Partial<TitikRujukanInput>) => Promise<TitikRujukan>;
@@ -128,6 +132,7 @@ interface AdminContextValue {
     id: string,
     input: Partial<KegiatanPlotingInput>
   ) => Promise<KegiatanPloting>;
+  toggleKegiatanPublish: (id: string, published: boolean) => Promise<void>;
   deleteKegiatanPloting: (id: string) => Promise<void>;
   createPlotingItem: (input: PlotingItemInput) => Promise<PlotingItem>;
   updatePlotingItem: (
@@ -198,6 +203,8 @@ export function AdminProvider({
   const [refreshing, setRefreshing] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [requestingLocId, setRequestingLocId] = useState<string | null>(null);
+  const pendingOfficerLocsRef = useRef<Map<string, LokasiPetugas>>(new Map());
+  const officerFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNowMs(Date.now()), 15000);
@@ -346,12 +353,22 @@ export function AdminProvider({
         (payload) => {
           if (payload.eventType === "DELETE") return;
           const loc = payload.new as LokasiPetugas;
-          setOfficers((prev) =>
-            prev.map((o) =>
-              o.profile.id === loc.petugas_id ? { ...o, latestLocation: loc } : o
-            )
-          );
-          setLastRefreshedAt(new Date().toISOString());
+          pendingOfficerLocsRef.current.set(loc.petugas_id, loc);
+          if (!officerFlushTimerRef.current) {
+            officerFlushTimerRef.current = setTimeout(() => {
+              officerFlushTimerRef.current = null;
+              const batch = new Map(pendingOfficerLocsRef.current);
+              pendingOfficerLocsRef.current.clear();
+              if (batch.size === 0) return;
+              setOfficers((prev) =>
+                prev.map((o) => {
+                  const nextLoc = batch.get(o.profile.id);
+                  return nextLoc ? { ...o, latestLocation: nextLoc } : o;
+                })
+              );
+              setLastRefreshedAt(new Date().toISOString());
+            }, 150);
+          }
         }
       )
       .on(
@@ -535,6 +552,11 @@ export function AdminProvider({
 
     return () => {
       clearInterval(autoRefresh);
+      if (officerFlushTimerRef.current) {
+        clearTimeout(officerFlushTimerRef.current);
+        officerFlushTimerRef.current = null;
+      }
+      pendingOfficerLocsRef.current.clear();
       void supabase.removeChannel(channel);
     };
   }, [refreshAll]);
@@ -599,6 +621,7 @@ export function AdminProvider({
           fill_opacity: input.fillOpacity,
           deskripsi: input.deskripsi || "Cincin dalam (Bahaya)",
           group_id: groupId,
+          is_published_to_petugas: false,
           created_by: adminProfile.id,
         },
         {
@@ -613,6 +636,7 @@ export function AdminProvider({
           fill_opacity: Math.max(0.15, Number((input.fillOpacity - 0.05).toFixed(2))),
           deskripsi: input.deskripsi || "Cincin tengah (Waspada)",
           group_id: groupId,
+          is_published_to_petugas: false,
           created_by: adminProfile.id,
         },
         {
@@ -627,6 +651,7 @@ export function AdminProvider({
           fill_opacity: Math.max(0.12, Number((input.fillOpacity - 0.1).toFixed(2))),
           deskripsi: input.deskripsi || "Cincin luar (Pantau)",
           group_id: groupId,
+          is_published_to_petugas: false,
           created_by: adminProfile.id,
         },
       ];
@@ -644,6 +669,34 @@ export function AdminProvider({
       }
     },
     [adminProfile.id]
+  );
+
+  const toggleRadarPublish = useCallback(
+    async (zone: ZonaRisiko, published: boolean) => {
+      const query = zone.group_id
+        ? supabaseRef.current
+            .from("zona_risiko")
+            .update({ is_published_to_petugas: published })
+            .eq("group_id", zone.group_id)
+        : supabaseRef.current
+            .from("zona_risiko")
+            .update({ is_published_to_petugas: published })
+            .eq("id", zone.id);
+
+      const { error } = await query;
+      if (error) {
+        throw new Error(error.message);
+      }
+      setRadarZones((prev) =>
+        prev.map((z) => {
+          const matches = zone.group_id
+            ? z.group_id === zone.group_id
+            : z.id === zone.id;
+          return matches ? { ...z, is_published_to_petugas: published } : z;
+        })
+      );
+    },
+    []
   );
 
   const deleteRadarZone = useCallback(async (zone: ZonaRisiko) => {
@@ -770,10 +823,12 @@ export function AdminProvider({
         .from("kegiatan_ploting")
         .insert({
           nama_kegiatan: input.nama_kegiatan.trim(),
+          kategori: input.kategori ?? "kegiatan",
           keterangan: input.keterangan?.trim() || null,
           center_lat: input.center_lat ?? null,
           center_lng: input.center_lng ?? null,
           zoom: input.zoom ?? 16,
+          is_published_to_petugas: input.is_published_to_petugas ?? false,
           created_by: adminProfile.id,
         })
         .select("*")
@@ -802,12 +857,18 @@ export function AdminProvider({
       if (input.nama_kegiatan !== undefined) {
         payload.nama_kegiatan = input.nama_kegiatan.trim();
       }
+      if (input.kategori !== undefined) {
+        payload.kategori = input.kategori;
+      }
       if (input.keterangan !== undefined) {
         payload.keterangan = input.keterangan?.trim() || null;
       }
       if (input.center_lat !== undefined) payload.center_lat = input.center_lat;
       if (input.center_lng !== undefined) payload.center_lng = input.center_lng;
       if (input.zoom !== undefined) payload.zoom = input.zoom;
+      if (input.is_published_to_petugas !== undefined) {
+        payload.is_published_to_petugas = input.is_published_to_petugas;
+      }
 
       const { data, error } = await supabaseRef.current
         .from("kegiatan_ploting")
@@ -826,6 +887,13 @@ export function AdminProvider({
       return updated;
     },
     []
+  );
+
+  const toggleKegiatanPublish = useCallback(
+    async (id: string, published: boolean) => {
+      await updateKegiatanPloting(id, { is_published_to_petugas: published });
+    },
+    [updateKegiatanPloting]
   );
 
   const deleteKegiatanPloting = useCallback(async (id: string) => {
@@ -1190,51 +1258,99 @@ export function AdminProvider({
     };
   }, [refreshAll]);
 
+  const contextValue = useMemo<AdminContextValue>(
+    () => ({
+      adminProfile,
+      officers,
+      onlineOfficers,
+      radarZones,
+      tmaList,
+      titikRujukan,
+      kegiatanPlotingList,
+      plotingItems,
+      jalurEvakuasiList,
+      jalurPipaGasList,
+      realtimeStatus,
+      lastRefreshedAt,
+      refreshing,
+      nowMs,
+      requestingLocId,
+      refreshAll,
+      requestOfficerLocation,
+      forceOfficerOffline,
+      fetchOfficerRoute,
+      saveConcentricRadarGroup,
+      toggleRadarPublish,
+      deleteRadarZone,
+      createTitikRujukan,
+      updateTitikRujukan,
+      deleteTitikRujukan,
+      createKegiatanPloting,
+      updateKegiatanPloting,
+      toggleKegiatanPublish,
+      deleteKegiatanPloting,
+      createPlotingItem,
+      updatePlotingItem,
+      deletePlotingItem,
+      createJalurEvakuasi,
+      updateJalurEvakuasi,
+      deleteJalurEvakuasi,
+      createJalurPipaGas,
+      createBulkJalurPipaGas,
+      updateJalurPipaGas,
+      deleteJalurPipaGas,
+      syncRsDinkes,
+      createOfficerAccount,
+      logout,
+    }),
+    [
+      adminProfile,
+      officers,
+      onlineOfficers,
+      radarZones,
+      tmaList,
+      titikRujukan,
+      kegiatanPlotingList,
+      plotingItems,
+      jalurEvakuasiList,
+      jalurPipaGasList,
+      realtimeStatus,
+      lastRefreshedAt,
+      refreshing,
+      nowMs,
+      requestingLocId,
+      refreshAll,
+      requestOfficerLocation,
+      forceOfficerOffline,
+      fetchOfficerRoute,
+      saveConcentricRadarGroup,
+      toggleRadarPublish,
+      deleteRadarZone,
+      createTitikRujukan,
+      updateTitikRujukan,
+      deleteTitikRujukan,
+      createKegiatanPloting,
+      updateKegiatanPloting,
+      toggleKegiatanPublish,
+      deleteKegiatanPloting,
+      createPlotingItem,
+      updatePlotingItem,
+      deletePlotingItem,
+      createJalurEvakuasi,
+      updateJalurEvakuasi,
+      deleteJalurEvakuasi,
+      createJalurPipaGas,
+      createBulkJalurPipaGas,
+      updateJalurPipaGas,
+      deleteJalurPipaGas,
+      syncRsDinkes,
+      createOfficerAccount,
+      logout,
+    ]
+  );
+
   return (
-    <AdminContext.Provider
-      value={{
-        adminProfile,
-        officers,
-        onlineOfficers,
-        radarZones,
-        tmaList,
-        titikRujukan,
-        kegiatanPlotingList,
-        plotingItems,
-        jalurEvakuasiList,
-        jalurPipaGasList,
-        realtimeStatus,
-        lastRefreshedAt,
-        refreshing,
-        nowMs,
-        requestingLocId,
-        refreshAll,
-        requestOfficerLocation,
-        forceOfficerOffline,
-        fetchOfficerRoute,
-        saveConcentricRadarGroup,
-        deleteRadarZone,
-        createTitikRujukan,
-        updateTitikRujukan,
-        deleteTitikRujukan,
-        createKegiatanPloting,
-        updateKegiatanPloting,
-        deleteKegiatanPloting,
-        createPlotingItem,
-        updatePlotingItem,
-        deletePlotingItem,
-        createJalurEvakuasi,
-        updateJalurEvakuasi,
-        deleteJalurEvakuasi,
-        createJalurPipaGas,
-        createBulkJalurPipaGas,
-        updateJalurPipaGas,
-        deleteJalurPipaGas,
-        syncRsDinkes,
-        createOfficerAccount,
-        logout,
-      }}
-    >
+    <AdminContext.Provider value={contextValue}>
       {children}
     </AdminContext.Provider>
   );

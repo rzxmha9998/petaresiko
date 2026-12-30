@@ -9,6 +9,7 @@ interface ModalShellProps {
   title: string;
   subtitle?: string;
   maxWidthClass?: string;
+  variant?: "dark" | "light";
   children: ReactNode;
 }
 
@@ -18,6 +19,7 @@ export default function ModalShell({
   title,
   subtitle,
   maxWidthClass = "max-w-md",
+  variant = "dark",
   children,
 }: ModalShellProps) {
   useEffect(() => {
@@ -31,9 +33,13 @@ export default function ModalShell({
 
   if (!open) return null;
 
+  const isLight = variant === "light";
+
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className={`fixed inset-0 z-[1000] flex items-center justify-center p-4 backdrop-blur-sm ${
+        isLight ? "bg-slate-900/45" : "bg-black/70"
+      }`}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -42,21 +48,39 @@ export default function ModalShell({
       }}
     >
       <div
-        className={`modal-enter glass-panel w-full ${maxWidthClass} rounded-2xl p-6 shadow-2xl`}
+        className={`modal-enter w-full ${maxWidthClass} rounded-2xl p-6 shadow-2xl ${
+          isLight
+            ? "border border-slate-200 bg-white text-slate-900"
+            : "glass-panel text-zinc-100"
+        }`}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold tracking-tight text-zinc-100">
+            <h2
+              className={`text-sm font-bold tracking-tight ${
+                isLight ? "text-slate-900" : "text-zinc-100"
+              }`}
+            >
               {title}
             </h2>
             {subtitle && (
-              <p className="mt-0.5 text-xs text-zinc-400">{subtitle}</p>
+              <p
+                className={`mt-0.5 text-xs ${
+                  isLight ? "text-slate-500" : "text-zinc-400"
+                }`}
+              >
+                {subtitle}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile cursor-pointer rounded-lg p-1.5 text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+            className={`btn-tactile cursor-pointer rounded-lg p-1.5 ${
+              isLight
+                ? "text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                : "text-zinc-400 hover:bg-white/5 hover:text-zinc-100"
+            }`}
             aria-label="Tutup modal"
           >
             <X className="h-4 w-4" />

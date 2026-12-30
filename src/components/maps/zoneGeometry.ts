@@ -63,6 +63,15 @@ export function createHollowCircleGeoJsonPositions(
   return [outerRing, innerHole];
 }
 
+export function createCircleOutlineGeoJson(
+  lat: number,
+  lng: number,
+  radiusMeters: number,
+  steps = 56
+): [number, number][] {
+  return buildCircleRing(lat, lng, Math.max(10, radiusMeters), steps, false, true);
+}
+
 export function formatZoneRadiusSummary(
   radiusMeter: number,
   innerRadiusMeter = 0

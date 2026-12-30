@@ -1,28 +1,62 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Activity,
-  ArrowRight,
-  BarChart3,
-  Building2,
-  Gauge,
+  CheckCircle2,
+  Eye,
+  Lock,
   MapPin,
-  Phone,
+  Navigation,
+  Plus,
   Radar,
-  RefreshCw,
+  Radio,
+  ShieldAlert,
+  UserPlus,
   Users,
   Waves,
 } from "lucide-react";
 import { useAdminData } from "@/components/admin/AdminContext";
 import AnimatedNumber from "@/components/common/AnimatedNumber";
-import { isOfficerGpsLive } from "@/components/maps/officerIcon";
-import TmaLivePanel, { getTmaRegionCategory } from "@/components/tma/TmaLivePanel";
-import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
-import { getSiagaBadgeStyles } from "@/lib/tmaUtils";
+import ModalShell from "@/components/common/ModalShell";
+import {
+  isOfficerGpsLive,
+  isOfficerSessionActive,
+} from "@/components/maps/officerIcon";
+import TmaLivePanel from "@/components/tma/TmaLivePanel";
+import type { OfficerTrackingState, TmaBanjir } from "@/types/database";
 
-function formatWibClock(iso: string) {
+function getHighestTmaSeverity(tmaList: TmaBanjir[]): {
+  label: string;
+  tone: "normal" | "waspada" | "bahaya";
+} {
+  let highest = 4;
+  let label = "Normal";
+  for (const tma of tmaList) {
+    const s = tma.status_siaga.toLowerCase();
+    if (s.includes("siaga 1") || s.includes("awas")) {
+      return { label: "Siaga 1", tone: "bahaya" };
+    }
+    if ((s.includes("siaga 2") || s.includes("siaga ii")) && highest > 2) {
+      highest = 2;
+      label = "Siaga 2";
+    } else if (
+      (s.includes("siaga 3") || s.includes("waspada")) &&
+      highest > 3
+    ) {
+      highest = 3;
+      label = "Siaga 3";
+    }
+  }
+  return {
+    label,
+    tone: highest <= 2 ? "bahaya" : highest === 3 ? "waspada" : "normal",
+  };
+}
+
+function formatWibTime(iso: string | null | undefined) {
+  if (!iso) return "-";
   try {
     return (
       new Intl.DateTimeFormat("id-ID", {
@@ -37,17 +71,202 @@ function formatWibClock(iso: string) {
   }
 }
 
+interface KpiCardProps {
+  title: string;
+  value: number;
+  subtitle: string;
+  icon: typeof Users;
+  accentClass: string;
+  badgeText?: string;
+}
+
+const KpiBentoCard = memo(function KpiBentoCard({
+  title,
+  value,
+  subtitle,
+  icon: Icon,
+  accentClass,
+  badgeText,
+}: KpiCardProps) {
+  return (
+    <div className="bento-card-v18 rounded-2xl p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            {title}
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight tabular-nums text-slate-900">
+              <AnimatedNumber value={value} />
+            </span>
+            {badgeText && (
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10.5px] font-bold text-slate-700">
+                {badgeText}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 truncate text-xs font-medium text-slate-500">
+            {subtitle}
+          </p>
+        </div>
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentClass}`}
+        >
+          <Icon className="h-5 w-5" />
+        </div>
+      </div>
+    </div>
+  );
+});
+
+interface OfficerRowProps {
+  officer: OfficerTrackingState;
+  nowMs: number;
+  isRequesting: boolean;
+  onRequestLocation: (id: string) => void;
+}
+
+const OfficerRowCard = memo(function OfficerRowCard({
+  officer,
+  nowMs,
+  isRequesting,
+  onRequestLocation,
+}: OfficerRowProps) {
+  const { profile, latestLocation } = officer;
+  const gpsLive = isOfficerGpsLive(latestLocation?.updated_at, nowMs);
+  const isStandby = !gpsLive;
+  const statusLabel = gpsLive ? "GPS Live" : "Standby / HP Terkunci";
+
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 transition-colors hover:border-slate-300 hover:bg-white sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+            gpsLive
+              ? "bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300"
+              : "bg-amber-100 text-amber-700 ring-1 ring-amber-300"
+          }`}
+        >
+          {profile.unit_tim === "TRC" ? "TRC" : "AMB"}
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="truncate text-sm font-bold text-slate-900">
+              {profile.nama_lengkap}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                gpsLive
+                  ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
+                  : "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
+              }`}
+            >
+              {isStandby ? (
+                <Lock className="h-2.5 w-2.5" />
+              ) : (
+                <Radio className="h-2.5 w-2.5" />
+              )}
+              <span>{statusLabel}</span>
+            </span>
+          </div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-slate-500">
+            <span>Unit {profile.unit_tim}</span>
+            <span>•</span>
+            <span className="tabular-nums">
+              {Math.round(latestLocation?.kecepatan_kmh ?? 0)} km/jam
+            </span>
+            <span>•</span>
+            <span className="tabular-nums">
+              Update {formatWibTime(latestLocation?.updated_at ?? profile.last_seen)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          disabled={isRequesting}
+          onClick={() => onRequestLocation(profile.id)}
+          className="btn-tactile inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
+        >
+          <Navigation className="h-3.5 w-3.5 text-sky-600" />
+          <span>{isRequesting ? "Meminta..." : "Cek Lokasi"}</span>
+        </button>
+        <Link
+          href={`/admin/peta?focus=${profile.id}`}
+          className="btn-tactile inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-slate-800"
+        >
+          <MapPin className="h-3.5 w-3.5" />
+          <span>Lihat di Peta</span>
+        </Link>
+      </div>
+    </div>
+  );
+});
+
 export default function DashboardAllBento() {
   const {
+    officers,
     onlineOfficers,
     radarZones,
     tmaList,
+    kegiatanPlotingList,
     titikRujukan,
-    lastRefreshedAt,
-    refreshing,
     nowMs,
-    refreshAll,
+    lastRefreshedAt,
+    requestingLocId,
+    requestOfficerLocation,
+    createOfficerAccount,
   } = useAdminData();
+
+  const heroParallaxRef = useRef<HTMLDivElement | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [newNama, setNewNama] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newUnit, setNewUnit] = useState<"Ambulans" | "TRC">("Ambulans");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [createSuccess, setCreateSuccess] = useState<string | null>(null);
+
+  // Desktop-only lightweight GPU Parallax on Command Banner (<768px & reduced-motion automatically disabled)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const isDesktop = window.matchMedia("(min-width: 768px)").matches;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    if (!isDesktop || reducedMotion) return;
+
+    const scrollParent = heroParallaxRef.current?.closest("main");
+    const target: EventTarget = scrollParent ?? window;
+    let rafId = 0;
+
+    const updateParallax = () => {
+      rafId = 0;
+      const el = heroParallaxRef.current;
+      if (!el) return;
+      const scrollY = scrollParent
+        ? (scrollParent as HTMLElement).scrollTop
+        : window.scrollY;
+      const shift = Math.min(24, Math.max(0, scrollY * 0.14));
+      el.style.transform = `translate3d(0, ${shift.toFixed(1)}px, 0)`;
+    };
+
+    const onScroll = () => {
+      if (rafId === 0) {
+        rafId = requestAnimationFrame(updateParallax);
+      }
+    };
+
+    target.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      target.removeEventListener("scroll", onScroll);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, []);
 
   const liveGpsCount = useMemo(
     () =>
@@ -57,424 +276,344 @@ export default function DashboardAllBento() {
     [onlineOfficers, nowMs]
   );
 
-  const highestTma = useMemo(() => {
-    if (tmaList.length === 0) return null;
-    return [...tmaList].sort((a, b) => {
-      const pA = getSiagaBadgeStyles(a.status_siaga).priority;
-      const pB = getSiagaBadgeStyles(b.status_siaga).priority;
-      if (pB !== pA) return pB - pA;
-      return b.tinggi_cm - a.tinggi_cm;
-    })[0];
-  }, [tmaList]);
+  const publishedRadarCount = useMemo(
+    () => radarZones.filter((z) => z.is_published_to_petugas).length,
+    [radarZones]
+  );
 
-  const tmaDistribution = useMemo(() => {
-    const statusCounts = {
-      siaga1: 0,
-      siaga2: 0,
-      siaga3: 0,
-      normal: 0,
-    };
-    const regionCounts = {
-      jakarta: 0,
-      katulampa: 0,
-      tangerang: 0,
-    };
-    for (const item of tmaList) {
-      if (item.status_siaga === "Siaga 1") statusCounts.siaga1 += 1;
-      else if (item.status_siaga === "Siaga 2") statusCounts.siaga2 += 1;
-      else if (item.status_siaga === "Siaga 3") statusCounts.siaga3 += 1;
-      else statusCounts.normal += 1;
+  const publishedKegiatanCount = useMemo(
+    () => kegiatanPlotingList.filter((k) => k.is_published_to_petugas).length,
+    [kegiatanPlotingList]
+  );
 
-      regionCounts[getTmaRegionCategory(item)] += 1;
+  const highestTma = useMemo(() => getHighestTmaSeverity(tmaList), [tmaList]);
+
+  const filteredOnlineOfficers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const active = officers.filter(({ profile, latestLocation }) =>
+      isOfficerSessionActive(
+        profile.is_online,
+        profile.last_seen,
+        latestLocation?.updated_at,
+        nowMs
+      )
+    );
+    if (!q) return active;
+    return active.filter(
+      ({ profile }) =>
+        profile.nama_lengkap.toLowerCase().includes(q) ||
+        profile.unit_tim.toLowerCase().includes(q)
+    );
+  }, [officers, nowMs, searchQuery]);
+
+  const handleCreateOfficer = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreating(true);
+    setCreateError(null);
+    setCreateSuccess(null);
+    const res = await createOfficerAccount({
+      nama: newNama,
+      email: newEmail,
+      password: newPassword,
+      unit: newUnit,
+    });
+    setCreating(false);
+    if (res.error) {
+      setCreateError(res.error);
+      return;
     }
-    return { statusCounts, regionCounts, total: Math.max(1, tmaList.length) };
-  }, [tmaList]);
-
-  const highestTmaStyles = highestTma
-    ? getSiagaBadgeStyles(highestTma.status_siaga)
-    : null;
+    setCreateSuccess(`Akun petugas ${newNama} berhasil didaftarkan.`);
+    setNewNama("");
+    setNewEmail("");
+    setNewPassword("");
+  };
 
   return (
-    <div className="panel-enter thin-scroll h-full overflow-y-auto bg-slate-950/40 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
-      <div className="w-full space-y-5">
-        {/* Bento Row 1: KPI Cards */}
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="card-interactive flex h-full flex-col justify-between rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Petugas Online / Live
-                </span>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-                  <Users className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
-                <AnimatedNumber
-                  value={onlineOfficers.length}
-                  className="text-2xl font-bold tracking-tight tabular-nums text-white sm:text-3xl"
-                />
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-emerald-300">
-                  {liveGpsCount} GPS aktif
-                </span>
-              </div>
+    <div className="w-full space-y-6 px-4 py-5 sm:px-6 lg:px-8">
+      {/* Command Hero Banner with Desktop GPU Parallax */}
+      <section className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-gradient-to-br from-white via-sky-50/70 to-emerald-50/60 p-5 shadow-sm sm:p-6">
+        <div
+          ref={heroParallaxRef}
+          aria-hidden="true"
+          className="parallax-gpu pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-gradient-to-br from-sky-200/45 to-teal-200/30"
+        />
+        <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-sky-700 ring-1 ring-sky-200">
+              <Activity className="h-3.5 w-3.5" />
+              <span>SiagaGIS Command Center • PK3D DKI Jakarta</span>
             </div>
-            <div className="mt-4 border-t border-slate-800/70 pt-2.5 text-xs tabular-nums text-slate-400">
-              {Math.max(0, onlineOfficers.length - liveGpsCount)} unit standby /
-              layar terkunci
-            </div>
+            <h1 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl">
+              Ringkasan Kesiapsiagaan &amp; Operasi Lapangan
+            </h1>
+            <p className="max-w-2xl text-xs font-medium leading-relaxed text-slate-600 sm:text-sm">
+              Pantau pergerakan unit ambulans/TRC real-time, status tinggi muka
+              air Jabodetabek, serta kontrol visibilitas Radar &amp; Plotingan
+              Krisis Kesehatan sebelum tampil ke petugas.
+            </p>
           </div>
 
-          <div className="card-interactive flex h-full flex-col justify-between rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Total Zona Radar
-                </span>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-                  <Radar className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3">
-                <AnimatedNumber
-                  value={radarZones.length}
-                  className="text-2xl font-bold tracking-tight tabular-nums text-white sm:text-3xl"
-                />
-              </div>
-            </div>
-            <div className="mt-4 border-t border-slate-800/70 pt-2.5 text-xs text-slate-400">
-              Zona cincin 3 lapis &amp; area pantau aktif
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setCreateError(null);
+                setCreateSuccess(null);
+                setCreateModalOpen(true);
+              }}
+              className="btn-tactile inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-800 shadow-xs hover:bg-slate-50"
+            >
+              <UserPlus className="h-4 w-4 text-sky-600" />
+              <span>Tambah Petugas</span>
+            </button>
+            <Link
+              href="/admin/peta"
+              className="btn-tactile inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-sky-600/20 hover:from-sky-500 hover:to-teal-500"
+            >
+              <MapPin className="h-4 w-4" />
+              <span>Buka Peta Esri GIS</span>
+            </Link>
           </div>
+        </div>
+      </section>
 
-          <div className="card-interactive flex h-full flex-col justify-between rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700">
+      {/* 4 KPI Bento Cards */}
+      <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiBentoCard
+          title="Petugas Online / GPS Live"
+          value={onlineOfficers.length}
+          subtitle={`${liveGpsCount} unit mengirim GPS aktif saat ini`}
+          icon={Users}
+          accentClass="bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200"
+          badgeText={`${liveGpsCount} Live`}
+        />
+        <KpiBentoCard
+          title="Zona Radar Risiko"
+          value={radarZones.length}
+          subtitle={`${publishedRadarCount} aktif tampil di akun Petugas`}
+          icon={Radar}
+          accentClass="bg-amber-50 text-amber-600 ring-1 ring-amber-200"
+          badgeText={`${publishedRadarCount} Live`}
+        />
+        <KpiBentoCard
+          title="Plotingan & Krisis"
+          value={kegiatanPlotingList.length}
+          subtitle={`${publishedKegiatanCount} dipublikasikan ke lapangan`}
+          icon={ShieldAlert}
+          accentClass="bg-sky-50 text-sky-600 ring-1 ring-sky-200"
+          badgeText={`${titikRujukan.length} Faskes`}
+        />
+        <div className="bento-card-v18 rounded-2xl p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3">
             <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Status TMA Tertinggi
-                </span>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
-                  <Activity className="h-4 w-4" />
-                </span>
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Status TMA Tertinggi
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                {highestTma && highestTmaStyles ? (
-                  <>
-                    <span
-                      className={`rounded-md border px-2 py-0.5 text-xs font-bold ${highestTmaStyles.badge}`}
-                    >
-                      {highestTma.status_siaga}
-                    </span>
-                    <AnimatedNumber
-                      value={highestTma.tinggi_cm}
-                      suffix=" cm"
-                      className="text-2xl font-bold tracking-tight tabular-nums text-white sm:text-3xl"
-                    />
-                  </>
-                ) : (
-                  <span className="text-sm text-slate-500">—</span>
-                )}
-              </div>
-            </div>
-            <div className="mt-4 truncate border-t border-slate-800/70 pt-2.5 text-xs text-slate-400">
-              {highestTma ? highestTma.pintu_air : "Belum ada data TMA"}
-            </div>
-          </div>
-
-          <div className="card-interactive flex h-full flex-col justify-between rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Pos Pantau &amp; Pompa
-                </span>
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-                  <Waves className="h-4 w-4" />
-                </span>
-              </div>
-              <div className="mt-3 flex items-baseline justify-between gap-2">
-                <AnimatedNumber
-                  value={tmaList.length}
-                  className="text-2xl font-bold tracking-tight tabular-nums text-white sm:text-3xl"
-                />
-                <Link
-                  href="/admin/peta"
-                  className="btn-tactile inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/15 px-3 py-1 text-[11px] font-semibold text-sky-300 transition-colors hover:bg-sky-500/25"
+              <div className="mt-2 flex items-center gap-2">
+                <span
+                  className={`rounded-xl px-3 py-1 text-lg font-black tracking-tight ${
+                    highestTma.tone === "bahaya"
+                      ? "bg-rose-100 text-rose-800"
+                      : highestTma.tone === "waspada"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-emerald-50 text-emerald-700"
+                  }`}
                 >
-                  Peta Live <ArrowRight className="h-3 w-3" />
-                </Link>
-              </div>
-            </div>
-            <div className="mt-4 border-t border-slate-800/70 pt-2.5 text-xs text-slate-400">
-              DKI Jakarta • Katulampa • Tangerang
-            </div>
-          </div>
-        </section>
-
-        {/* Bento Row 2: Distribusi TMA + Unit Petugas Aktif */}
-        <section className="grid gap-4 xl:grid-cols-12">
-          {/* Ringkasan Status & Grafik Ringkas TMA */}
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700 xl:col-span-5">
-            <div className="mb-4 flex items-center justify-between border-b border-slate-800/70 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-                  <BarChart3 className="h-4 w-4" />
+                  {highestTma.label}
                 </span>
-                <h2 className="text-sm font-bold tracking-tight text-white">
-                  Distribusi Status TMA
-                </h2>
               </div>
-              <span className="rounded-full border border-slate-800 bg-slate-950/70 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-300">
-                {tmaList.length} pos
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              {[
-                {
-                  label: "Siaga 1 (Kritis)",
-                  count: tmaDistribution.statusCounts.siaga1,
-                  bar: "bg-red-500",
-                  text: "text-red-300",
-                },
-                {
-                  label: "Siaga 2 (Waspada)",
-                  count: tmaDistribution.statusCounts.siaga2,
-                  bar: "bg-orange-500",
-                  text: "text-orange-300",
-                },
-                {
-                  label: "Siaga 3 (Pantau)",
-                  count: tmaDistribution.statusCounts.siaga3,
-                  bar: "bg-amber-400",
-                  text: "text-amber-300",
-                },
-                {
-                  label: "Normal / Aman",
-                  count: tmaDistribution.statusCounts.normal,
-                  bar: "bg-emerald-500",
-                  text: "text-emerald-300",
-                },
-              ].map((row) => {
-                const pct = Math.round(
-                  (row.count / tmaDistribution.total) * 100
-                );
-                return (
-                  <div key={row.label} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-slate-300">{row.label}</span>
-                      <span className={`font-mono font-bold tabular-nums ${row.text}`}>
-                        {row.count} ({pct}%)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-slate-950/80">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${row.bar}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 grid grid-cols-3 gap-2.5 border-t border-slate-800/70 pt-4 text-center">
-              <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5 transition-colors hover:border-slate-700">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  DKI Jakarta
-                </div>
-                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
-                  {tmaDistribution.regionCounts.jakarta}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5 transition-colors hover:border-slate-700">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Katulampa
-                </div>
-                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
-                  {tmaDistribution.regionCounts.katulampa}
-                </div>
-              </div>
-              <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5 transition-colors hover:border-slate-700">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Tangerang
-                </div>
-                <div className="mt-1 font-mono text-lg font-bold tabular-nums text-white">
-                  {tmaDistribution.regionCounts.tangerang}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Unit Petugas Aktif */}
-          <div className="rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700 xl:col-span-7">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/70 pb-3">
-              <div>
-                <h2 className="text-sm font-bold tracking-tight text-white tabular-nums">
-                  Unit Petugas Aktif ({onlineOfficers.length})
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Klik unit untuk langsung memantau posisi pada Peta Live 3D.
-                </p>
-              </div>
-              <Link
-                href="/admin/peta"
-                className="btn-tactile inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm hover:bg-emerald-400"
-              >
-                <MapPin className="h-3.5 w-3.5" />
-                <span>Buka Peta Live</span>
-              </Link>
-            </div>
-
-            {onlineOfficers.length === 0 ? (
-              <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-8 text-center text-xs text-slate-400">
-                Belum ada petugas yang sedang online saat ini.
-              </div>
-            ) : (
-              <div className="thin-scroll grid max-h-[300px] gap-2.5 overflow-y-auto sm:grid-cols-2">
-                {onlineOfficers.map(({ profile, latestLocation }) => {
-                  const gpsLive = isOfficerGpsLive(
-                    latestLocation?.updated_at,
-                    nowMs
-                  );
-                  const nearest = latestLocation
-                    ? getNearestHospitals(
-                        latestLocation.latitude,
-                        latestLocation.longitude,
-                        titikRujukan,
-                        1
-                      )
-                    : null;
-                  const nearestGov = nearest?.pemerintah[0] ?? null;
-                  const nearestPriv = nearest?.swasta[0] ?? null;
-
-                  return (
-                    <Link
-                      key={profile.id}
-                      href={`/admin/peta?focus=${profile.id}`}
-                      className="card-interactive flex flex-col justify-between gap-2 rounded-xl border border-slate-800/80 bg-slate-950/60 p-3.5 transition-colors hover:border-sky-500/40 hover:bg-slate-900/90"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-xs font-bold text-slate-100">
-                              {profile.nama_lengkap}
-                            </span>
-                            <span
-                              className={`h-2 w-2 shrink-0 rounded-full ${
-                                gpsLive ? "bg-emerald-400" : "bg-slate-500"
-                              }`}
-                            />
-                          </div>
-                          <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                            <span className="rounded-md bg-slate-800 px-1.5 py-0.5 font-semibold text-slate-200">
-                              {profile.unit_tim}
-                            </span>
-                            <span>
-                              {gpsLive ? "GPS Live" : "Standby / Terkunci"}
-                            </span>
-                          </div>
-                        </div>
-                        <div className="text-right font-mono text-xs tabular-nums text-slate-200">
-                          {latestLocation ? (
-                            <div className="flex items-center gap-1">
-                              <Gauge className="h-3 w-3 text-sky-400" />
-                              <span>
-                                {latestLocation.kecepatan_kmh.toFixed(1)} km/j
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-500">—</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {(nearestGov || nearestPriv) && (
-                        <div className="space-y-1 border-t border-slate-800/80 pt-2 text-[10px] leading-snug">
-                          {nearestGov && (
-                            <div className="flex items-center justify-between gap-2 text-sky-300">
-                              <span className="flex min-w-0 items-center gap-1 truncate">
-                                <Building2 className="h-3 w-3 shrink-0" />
-                                <span className="truncate">
-                                  RS Pem: {nearestGov.hospital.nama}
-                                </span>
-                              </span>
-                              <span className="shrink-0 font-mono tabular-nums text-slate-300">
-                                {formatDistanceKm(nearestGov.distanceMeters)}
-                                {nearestGov.hospital.telepon ? (
-                                  <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-400">
-                                    <Phone className="h-2.5 w-2.5" />
-                                    {nearestGov.hospital.telepon}
-                                  </span>
-                                ) : null}
-                              </span>
-                            </div>
-                          )}
-                          {nearestPriv && (
-                            <div className="flex items-center justify-between gap-2 text-amber-300">
-                              <span className="flex min-w-0 items-center gap-1 truncate">
-                                <Building2 className="h-3 w-3 shrink-0" />
-                                <span className="truncate">
-                                  RS Swasta: {nearestPriv.hospital.nama}
-                                </span>
-                              </span>
-                              <span className="shrink-0 font-mono tabular-nums text-slate-300">
-                                {formatDistanceKm(nearestPriv.distanceMeters)}
-                                {nearestPriv.hospital.telepon ? (
-                                  <span className="ml-1.5 inline-flex items-center gap-0.5 text-slate-400">
-                                    <Phone className="h-2.5 w-2.5" />
-                                    {nearestPriv.hospital.telepon}
-                                  </span>
-                                ) : null}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Bento Row 3: Panel TMA Banjir Realtime */}
-        <section className="rounded-2xl border border-slate-800/80 bg-slate-900/75 p-5 backdrop-blur-md transition-colors hover:border-slate-700">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/70 pb-3.5">
-            <div>
-              <h2 className="text-sm font-bold tracking-tight text-white">
-                Pemantauan TMA Banjir Realtime
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Data pintu air &amp; rumah pompa wilayah DKI Jakarta, Bendung
-                Katulampa, dan Tangerang (Realtime + Auto-Refresh 30 detik).
+              <p className="mt-1.5 text-xs font-medium tabular-nums text-slate-500">
+                {tmaList.length} Pos Pantau • Update{" "}
+                {formatWibTime(lastRefreshedAt)}
               </p>
             </div>
-            <div className="inline-flex h-8 items-center gap-1 rounded-full border border-slate-800 bg-slate-950/75 px-1.5">
-              <span className="px-2 text-[11px] text-slate-400">
-                Update:{" "}
-                <strong className="font-mono tabular-nums text-white">
-                  {formatWibClock(lastRefreshedAt)}
-                </strong>
-              </span>
-              <span className="h-3.5 w-px bg-slate-800" />
-              <button
-                type="button"
-                onClick={() => void refreshAll()}
-                disabled={refreshing}
-                className="btn-tactile inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 disabled:opacity-50"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-sky-400 ${refreshing ? "animate-spin" : ""}`}
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-600 ring-1 ring-teal-200">
+              <Waves className="h-5 w-5" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* TMA Banjir Realtime Panel */}
+      <TmaLivePanel tmaList={tmaList} />
+
+      {/* Active Field Officers & Publish Overview Bento */}
+      <section className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <div className="bento-card-v18 rounded-2xl p-4 sm:p-5 xl:col-span-2">
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+                Unit Petugas Aktif di Lapangan
+              </h2>
+              <p className="text-xs font-medium text-slate-500">
+                Menampilkan petugas yang sedang login / siaga ({filteredOnlineOfficers.length} unit)
+              </p>
+            </div>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama petugas / unit..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none sm:w-64"
+            />
+          </div>
+
+          {filteredOnlineOfficers.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-8 text-center text-xs font-medium text-slate-500">
+              Belum ada unit petugas yang sedang online saat ini.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {filteredOnlineOfficers.map((officer) => (
+                <OfficerRowCard
+                  key={officer.profile.id}
+                  officer={officer}
+                  nowMs={nowMs}
+                  isRequesting={requestingLocId === officer.profile.id}
+                  onRequestLocation={(id) => void requestOfficerLocation(id)}
                 />
-                <span>Segarkan</span>
-              </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bento-card-v18 flex flex-col justify-between rounded-2xl p-4 sm:p-5">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold tracking-tight text-slate-900">
+                Ringkasan Publikasi Petugas
+              </h2>
+              <Eye className="h-4.5 w-4.5 text-sky-600" />
+            </div>
+            <p className="text-xs font-medium leading-relaxed text-slate-500">
+              Kontrol langsung apa yang muncul di Peta Petugas Web dan APK
+              Android Native. Item baru berstatus <b>Draft Admin</b> hingga Anda
+              aktifkan.
+            </p>
+
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs">
+                <span className="font-semibold text-slate-700">
+                  Radar 3 Cincin Live
+                </span>
+                <span className="font-mono font-extrabold tabular-nums text-emerald-700">
+                  {publishedRadarCount} / {radarZones.length}
+                </span>
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs">
+                <span className="font-semibold text-slate-700">
+                  Ploting &amp; Krisis Live
+                </span>
+                <span className="font-mono font-extrabold tabular-nums text-sky-700">
+                  {publishedKegiatanCount} / {kegiatanPlotingList.length}
+                </span>
+              </div>
             </div>
           </div>
 
-          <TmaLivePanel tmaList={tmaList} />
-        </section>
-      </div>
+          <Link
+            href="/admin/peta"
+            className="btn-tactile mt-5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Kelola Radar &amp; Plotingan di Peta</span>
+          </Link>
+        </div>
+      </section>
+
+      {/* Quick Create Officer Modal (Clean White variant) */}
+      <ModalShell
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        title="Daftarkan Akun Petugas Baru"
+        subtitle="Petugas yang dibuat akan langsung bisa login di Web dan APK Android SiagaGIS."
+        variant="light"
+      >
+        <form onSubmit={handleCreateOfficer} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-bold text-slate-700">
+              Nama Lengkap *
+            </label>
+            <input
+              type="text"
+              required
+              value={newNama}
+              onChange={(e) => setNewNama(e.target.value)}
+              placeholder="Contoh: Tim Ambulans Jakpus 01"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-bold text-slate-700">
+              Unit Tim *
+            </label>
+            <select
+              value={newUnit}
+              onChange={(e) =>
+                setNewUnit(e.target.value as "Ambulans" | "TRC")
+              }
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
+            >
+              <option value="Ambulans">Ambulans PK3D</option>
+              <option value="TRC">TRC / Reaksi Cepat</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block font-bold text-slate-700">Email *</label>
+            <input
+              type="email"
+              required
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              placeholder="petugas@pk3d.jakarta.go.id"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block font-bold text-slate-700">
+              Password *
+            </label>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 6 karakter"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+
+          {createError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-medium text-rose-700">
+              {createError}
+            </div>
+          )}
+          {createSuccess && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-medium text-emerald-700">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{createSuccess}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(false)}
+              className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 font-bold text-slate-600 hover:bg-slate-100"
+            >
+              Tutup
+            </button>
+            <button
+              type="submit"
+              disabled={creating}
+              className="cursor-pointer rounded-xl bg-sky-600 px-4 py-2 font-bold text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              {creating ? "Menyimpan..." : "Simpan Akun"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
     </div>
   );
 }

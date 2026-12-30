@@ -33,20 +33,21 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
   bool _isOnDuty = true;
   bool _loggingOut = false;
 
-  String? get _activeKegiatanId =>
-      _kegiatanList.isNotEmpty ? _kegiatanList.first.id : null;
+  Set<String> get _publishedKegiatanIds => _kegiatanList
+      .where((k) => k.isPublishedToPetugas)
+      .map((k) => k.id)
+      .toSet();
 
   List<PlotingItem> get _activePlotingItems {
-    final activeId = _activeKegiatanId;
-    if (activeId == null) return _plotingItems;
-    return _plotingItems.where((item) => item.kegiatanId == activeId).toList();
+    final ids = _publishedKegiatanIds;
+    if (ids.isEmpty) return [];
+    return _plotingItems.where((item) => ids.contains(item.kegiatanId)).toList();
   }
 
   List<JalurEvakuasi> get _activeJalurEvakuasi {
-    final activeId = _activeKegiatanId;
-    if (activeId == null) return _jalurEvakuasi;
+    final ids = _publishedKegiatanIds;
     return _jalurEvakuasi
-        .where((j) => j.kegiatanId == activeId || j.kegiatanId == null)
+        .where((j) => j.kegiatanId == null || ids.contains(j.kegiatanId))
         .toList();
   }
 
@@ -100,6 +101,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         _supabase
             .from('zona_risiko')
             .select()
+            .eq('is_published_to_petugas', true)
             .order('created_at', ascending: false),
         _supabase
             .from('profiles')
@@ -121,6 +123,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         _supabase
             .from('kegiatan_ploting')
             .select()
+            .eq('is_published_to_petugas', true)
             .order('created_at', ascending: false),
         _supabase
             .from('ploting_items')
@@ -231,15 +234,15 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
           schema: 'public',
           table: 'zona_risiko',
           callback: (payload) {
-            if (payload.eventType == PostgresChangeEvent.insert) {
-              _radarZones.insert(0, ZonaRisiko.fromJson(payload.newRecord));
-            } else if (payload.eventType == PostgresChangeEvent.update) {
-              final z = ZonaRisiko.fromJson(payload.newRecord);
-              final idx = _radarZones.indexWhere((x) => x.id == z.id);
-              if (idx != -1) _radarZones[idx] = z;
-            } else if (payload.eventType == PostgresChangeEvent.delete) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
               final oldId = payload.oldRecord['id'];
               _radarZones.removeWhere((x) => x.id == oldId);
+            } else {
+              final z = ZonaRisiko.fromJson(payload.newRecord);
+              _radarZones.removeWhere((x) => x.id == z.id);
+              if (z.isPublishedToPetugas) {
+                _radarZones.insert(0, z);
+              }
             }
             if (mounted) setState(() {});
           },
@@ -274,17 +277,43 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
           schema: 'public',
           table: 'kegiatan_ploting',
           callback: (payload) {
-            if (payload.eventType == PostgresChangeEvent.insert) {
-              final row = KegiatanPloting.fromJson(payload.newRecord);
-              _kegiatanList.removeWhere((x) => x.id == row.id);
-              _kegiatanList.insert(0, row);
-            } else if (payload.eventType == PostgresChangeEvent.update) {
-              final row = KegiatanPloting.fromJson(payload.newRecord);
-              final idx = _kegiatanList.indexWhere((x) => x.id == row.id);
-              if (idx != -1) _kegiatanList[idx] = row;
-            } else if (payload.eventType == PostgresChangeEvent.delete) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
               final oldId = payload.oldRecord['id'];
               _kegiatanList.removeWhere((x) => x.id == oldId);
+            } else {
+              final row = KegiatanPloting.fromJson(payload.newRecord);
+              _kegiatanList.removeWhere((x) => x.id == row.id);
+              if (row.isPublishedToPetugas) {
+                _kegiatanList.insert(0, row);
+                unawaited(
+                  Future.wait<dynamic>([
+                    _supabase
+                        .from('ploting_items')
+                        .select()
+                        .eq('kegiatan_id', row.id),
+                    _supabase
+                        .from('jalur_evakuasi')
+                        .select()
+                        .eq('kegiatan_id', row.id),
+                  ]).then((res) {
+                    if (!mounted) return;
+                    final pRaw = res[0] as List<dynamic>;
+                    final jRaw = res[1] as List<dynamic>;
+                    _plotingItems.removeWhere((i) => i.kegiatanId == row.id);
+                    _plotingItems.addAll(
+                      pRaw.map((e) => PlotingItem.fromJson(
+                          Map<String, dynamic>.from(e as Map))),
+                    );
+                    _jalurEvakuasi.removeWhere((j) => j.kegiatanId == row.id);
+                    _jalurEvakuasi.addAll(
+                      jRaw.map((e) => JalurEvakuasi.fromJson(
+                          Map<String, dynamic>.from(e as Map))),
+                    );
+                    _jalurEvakuasi.sort((a, b) => a.urutan.compareTo(b.urutan));
+                    setState(() {});
+                  }),
+                );
+              }
             }
             if (mounted) setState(() {});
           },

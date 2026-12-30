@@ -2,7 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import {
   buildBlockArrowPolygon,
@@ -48,6 +48,7 @@ import {
   getPlotingAssetMeta,
 } from "./plotingMarker";
 import {
+  createCircleOutlineGeoJson,
   createHollowCircleGeoJsonPositions,
   formatZoneRadiusSummary,
 } from "./zoneGeometry";
@@ -161,7 +162,7 @@ function applyDark3DTheme(map: maplibregl.Map) {
   }
 }
 
-export default function PetugasMiniMap({
+function PetugasMiniMap({
   latitude,
   longitude,
   speedKmh,
@@ -288,7 +289,12 @@ export default function PetugasMiniMap({
     map.on("touchstart", () => onAutoRotateChangeRef.current(false));
 
     map.on("error", () => {
-      if (!styleReadyRef.current && !fallbackAttemptedRef.current && currentBasemapRef.current !== "satellite") {
+      if (
+        !styleReadyRef.current &&
+        !fallbackAttemptedRef.current &&
+        (currentBasemapRef.current === "dark" ||
+          currentBasemapRef.current === "voyager")
+      ) {
         fallbackAttemptedRef.current = true;
         map.setStyle(getFallbackStyleForBasemap(currentBasemapRef.current));
       }
@@ -359,6 +365,25 @@ export default function PetugasMiniMap({
           paint: {
             "line-color": ["get", "_strokeColor"],
             "line-width": 2,
+          },
+        });
+
+        map.addSource("radar-pulse", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "radar-pulse-line",
+          type: "line",
+          source: "radar-pulse",
+          layout: {
+            "line-cap": "round",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": ["coalesce", ["get", "_pulseColor"], "#ef4444"],
+            "line-width": ["coalesce", ["get", "_pulseWidth"], 2.5],
+            "line-opacity": ["coalesce", ["get", "_pulseOpacity"], 0.5],
           },
         });
 
@@ -1131,35 +1156,74 @@ export default function PetugasMiniMap({
     }
   }, [jalurEvakuasiList, showEvacuationLayer, styleRevision]);
 
-  // Animate Vector Fill From Base to Tip on Web Petugas (~30fps)
+  // Centralized Throttled Map Animation Loop (~26fps): Pulsing Radar Wave + Evacuation Arrow Flow
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !styleReadyRef.current || !showEvacuationLayer) {
-      return;
-    }
+    if (!map || !styleReadyRef.current) return;
 
     const animSrc = map.getSource("evac-arrow-fill-anim-source") as
       | maplibregl.GeoJSONSource
       | undefined;
-    if (!animSrc) return;
+    const pulseSrc = map.getSource("radar-pulse") as
+      | maplibregl.GeoJSONSource
+      | undefined;
 
-    if (jalurEvakuasiList.length === 0) {
+    const hasEvacAnim =
+      showEvacuationLayer && jalurEvakuasiList.length > 0 && Boolean(animSrc);
+    const hasRadarPulse =
+      showRadarLayer && radarZones.length > 0 && Boolean(pulseSrc);
+
+    if (animSrc && (!showEvacuationLayer || jalurEvakuasiList.length === 0)) {
       animSrc.setData({ type: "FeatureCollection", features: [] });
+    }
+    if (pulseSrc && !hasRadarPulse) {
+      pulseSrc.setData({ type: "FeatureCollection", features: [] });
+    }
+
+    if (!hasEvacAnim && !hasRadarPulse) {
       return;
     }
 
-    const prepared = jalurEvakuasiList.map((j) => ({
-      j,
-      itemScale:
-        typeof j.scale === "number" && Number.isFinite(j.scale)
-          ? Math.max(0.4, Math.min(2.5, j.scale))
-          : 1,
-    }));
+    const prepared = hasEvacAnim
+      ? jalurEvakuasiList.map((j) => ({
+          j,
+          itemScale:
+            typeof j.scale === "number" && Number.isFinite(j.scale)
+              ? Math.max(0.4, Math.min(2.5, j.scale))
+              : 1,
+        }))
+      : [];
+
+    const radarGroupMap = new Map<
+      string,
+      { lat: number; lng: number; maxRadius: number; color: string }
+    >();
+    if (hasRadarPulse) {
+      for (const z of radarZones) {
+        const key = z.group_id ?? z.id;
+        const existing = radarGroupMap.get(key);
+        const palette = getRadarZonePalette(z.tingkat_risiko);
+        if (!existing || z.radius_meter > existing.maxRadius) {
+          radarGroupMap.set(key, {
+            lat: z.latitude,
+            lng: z.longitude,
+            maxRadius: Math.max(150, z.radius_meter),
+            color:
+              z.tingkat_risiko === "Tinggi"
+                ? "#ef4444"
+                : palette.stroke || "#f59e0b",
+          });
+        }
+      }
+    }
+    const pulseCenters = Array.from(radarGroupMap.values());
 
     const FILL_MS = 2200;
     const HOLD_MS = 400;
     const FADE_MS = 400;
     const CYCLE_MS = FILL_MS + HOLD_MS + FADE_MS;
+    const PULSE_CYCLE_MS = 2400;
+    const FRAME_INTERVAL_MS = 38; // ~26fps GPU-friendly
 
     let startTs: number | null = null;
     let lastFrameTs = 0;
@@ -1171,82 +1235,150 @@ export default function PetugasMiniMap({
       x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 
     const animate = (ts: number) => {
+      if (typeof document !== "undefined" && document.hidden) {
+        rafId = 0;
+        return;
+      }
+
       if (startTs === null) startTs = ts;
-      if (ts - lastFrameTs >= 32) {
+      if (ts - lastFrameTs >= FRAME_INTERVAL_MS) {
         lastFrameTs = ts;
-        const cyclePos = (ts - startTs) % CYCLE_MS;
-        let progress = 1;
-        let targetOpacity = 0.92;
 
-        if (cyclePos < FILL_MS) {
-          progress = easeInOutCubic(cyclePos / FILL_MS);
-          targetOpacity = 0.92;
-        } else if (cyclePos < FILL_MS + HOLD_MS) {
-          progress = 1;
-          targetOpacity = 0.92;
-        } else {
-          const fadeT = (cyclePos - FILL_MS - HOLD_MS) / FADE_MS;
-          progress = 1;
-          targetOpacity = Math.max(0, Number((0.92 * (1 - fadeT)).toFixed(3)));
-        }
+        if (hasRadarPulse && pulseSrc && pulseCenters.length > 0) {
+          const basePhase = ((ts - startTs) % PULSE_CYCLE_MS) / PULSE_CYCLE_MS;
+          const pulseFeatures: Array<{
+            type: "Feature";
+            geometry: { type: "LineString"; coordinates: [number, number][] };
+            properties: {
+              _pulseColor: string;
+              _pulseOpacity: number;
+              _pulseWidth: number;
+            };
+          }> = [];
 
-        const needGeom =
-          !(lastProgress >= 0.999 && progress >= 0.999) ||
-          Math.abs(progress - lastProgress) > 0.002;
-
-        if (needGeom) {
-          lastProgress = progress;
-          const features = prepared.flatMap(({ j, itemScale }) => {
-            const rings = buildPartialBlockArrowPolygon(
-              j.start_lat,
-              j.start_lng,
-              j.end_lat,
-              j.end_lng,
-              progress,
-              itemScale
-            );
-            if (rings.length === 0) return [];
-            return [
-              {
-                type: "Feature" as const,
-                geometry: { type: "Polygon" as const, coordinates: rings },
-                properties: { id: j.id },
-              },
-            ];
-          });
-          animSrc.setData({ type: "FeatureCollection", features });
-        }
-
-        if (Math.abs(targetOpacity - lastOpacity) > 0.005) {
-          lastOpacity = targetOpacity;
-          try {
-            if (map.getLayer("evac-arrow-fill-anim")) {
-              map.setPaintProperty(
-                "evac-arrow-fill-anim",
-                "fill-opacity",
-                targetOpacity
+          for (const center of pulseCenters) {
+            for (const offset of [0, 0.5]) {
+              const p = (basePhase + offset) % 1;
+              const eased = 1 - Math.pow(1 - p, 2);
+              const radius = center.maxRadius * (0.28 + eased * 0.8);
+              const opacity = Number(
+                Math.max(0, 0.68 * Math.pow(1 - p, 1.35)).toFixed(3)
               );
+              const width = Number((3.4 - eased * 1.9).toFixed(2));
+              if (opacity > 0.02) {
+                pulseFeatures.push({
+                  type: "Feature",
+                  geometry: {
+                    type: "LineString",
+                    coordinates: createCircleOutlineGeoJson(
+                      center.lat,
+                      center.lng,
+                      radius,
+                      48
+                    ),
+                  },
+                  properties: {
+                    _pulseColor: center.color,
+                    _pulseOpacity: opacity,
+                    _pulseWidth: width,
+                  },
+                });
+              }
             }
-          } catch {
-            // Ignore transient style reload
+          }
+          pulseSrc.setData({ type: "FeatureCollection", features: pulseFeatures });
+        }
+
+        if (hasEvacAnim && animSrc && prepared.length > 0) {
+          const cyclePos = (ts - startTs) % CYCLE_MS;
+          let progress = 1;
+          let targetOpacity = 0.92;
+
+          if (cyclePos < FILL_MS) {
+            progress = easeInOutCubic(cyclePos / FILL_MS);
+            targetOpacity = 0.92;
+          } else if (cyclePos < FILL_MS + HOLD_MS) {
+            progress = 1;
+            targetOpacity = 0.92;
+          } else {
+            const fadeT = (cyclePos - FILL_MS - HOLD_MS) / FADE_MS;
+            progress = 1;
+            targetOpacity = Math.max(0, Number((0.92 * (1 - fadeT)).toFixed(3)));
+          }
+
+          const needGeom =
+            !(lastProgress >= 0.999 && progress >= 0.999) ||
+            Math.abs(progress - lastProgress) > 0.004;
+
+          if (needGeom) {
+            lastProgress = progress;
+            const features = prepared.flatMap(({ j, itemScale }) => {
+              const rings = buildPartialBlockArrowPolygon(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng,
+                progress,
+                itemScale
+              );
+              if (rings.length === 0) return [];
+              return [
+                {
+                  type: "Feature" as const,
+                  geometry: { type: "Polygon" as const, coordinates: rings },
+                  properties: { id: j.id },
+                },
+              ];
+            });
+            animSrc.setData({ type: "FeatureCollection", features });
+          }
+
+          if (Math.abs(targetOpacity - lastOpacity) > 0.006) {
+            lastOpacity = targetOpacity;
+            try {
+              if (map.getLayer("evac-arrow-fill-anim")) {
+                map.setPaintProperty(
+                  "evac-arrow-fill-anim",
+                  "fill-opacity",
+                  targetOpacity
+                );
+              }
+            } catch {
+              // Ignore transient style reload
+            }
           }
         }
       }
       rafId = requestAnimationFrame(animate);
     };
 
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden && rafId === 0) {
+        lastFrameTs = 0;
+        rafId = requestAnimationFrame(animate);
+      }
+    };
+
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibility);
+    }
     rafId = requestAnimationFrame(animate);
+
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibility);
+      }
       try {
         if (map.getLayer("evac-arrow-fill-anim")) {
           map.setPaintProperty("evac-arrow-fill-anim", "fill-opacity", 0.92);
         }
+        pulseSrc?.setData({ type: "FeatureCollection", features: [] });
       } catch {
         // Map unmounted
       }
     };
-  }, [showEvacuationLayer, jalurEvakuasiList, styleRevision]);
+  }, [showEvacuationLayer, showRadarLayer, jalurEvakuasiList, radarZones, styleRevision]);
 
   // Update self + peer ambulance markers
   useEffect(() => {
@@ -1475,3 +1607,5 @@ export default function PetugasMiniMap({
     </div>
   );
 }
+
+export default memo(PetugasMiniMap);

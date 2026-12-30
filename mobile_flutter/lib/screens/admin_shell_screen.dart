@@ -380,6 +380,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
         'fill_opacity': 0.28,
         'deskripsi': 'Cincin dalam (Bahaya)',
         'group_id': groupId,
+        'is_published_to_petugas': false,
         'created_by': adminId,
       },
       {
@@ -394,6 +395,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
         'fill_opacity': 0.22,
         'deskripsi': 'Cincin tengah (Waspada)',
         'group_id': groupId,
+        'is_published_to_petugas': false,
         'created_by': adminId,
       },
       {
@@ -408,11 +410,88 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
         'fill_opacity': 0.16,
         'deskripsi': 'Cincin luar (Pantau)',
         'group_id': groupId,
+        'is_published_to_petugas': false,
         'created_by': adminId,
       },
     ];
 
     await _supabase.from('zona_risiko').insert(rows);
+    await _refreshAll();
+  }
+
+  Future<void> _toggleRadarPublish(ZonaRisiko zone, bool published) async {
+    if (zone.groupId != null) {
+      await _supabase
+          .from('zona_risiko')
+          .update({'is_published_to_petugas': published})
+          .eq('group_id', zone.groupId!);
+    } else {
+      await _supabase
+          .from('zona_risiko')
+          .update({'is_published_to_petugas': published})
+          .eq('id', zone.id);
+    }
+    setState(() {
+      _radarZones = _radarZones.map((z) {
+        final match = zone.groupId != null
+            ? z.groupId == zone.groupId
+            : z.id == zone.id;
+        return match
+            ? ZonaRisiko(
+                id: z.id,
+                namaZona: z.namaZona,
+                wilayah: z.wilayah,
+                jenisRisiko: z.jenisRisiko,
+                tingkatRisiko: z.tingkatRisiko,
+                latitude: z.latitude,
+                longitude: z.longitude,
+                radiusMeter: z.radiusMeter,
+                innerRadiusMeter: z.innerRadiusMeter,
+                fillOpacity: z.fillOpacity,
+                deskripsi: z.deskripsi,
+                groupId: z.groupId,
+                isPublishedToPetugas: published,
+                createdAt: z.createdAt,
+              )
+            : z;
+      }).toList();
+    });
+  }
+
+  Future<void> _toggleKegiatanPublish(String id, bool published) async {
+    await _supabase
+        .from('kegiatan_ploting')
+        .update({'is_published_to_petugas': published})
+        .eq('id', id);
+    setState(() {
+      _kegiatanList = _kegiatanList.map((k) {
+        if (k.id != id) return k;
+        return KegiatanPloting(
+          id: k.id,
+          namaKegiatan: k.namaKegiatan,
+          kategori: k.kategori,
+          isPublishedToPetugas: published,
+          createdAt: k.createdAt,
+        );
+      }).toList();
+    });
+  }
+
+  Future<void> _createKegiatanPloting({
+    required String nama,
+    required String kategori,
+    String? keterangan,
+  }) async {
+    final adminId = _supabase.auth.currentUser?.id;
+    await _supabase.from('kegiatan_ploting').insert({
+      'nama_kegiatan': nama.trim().toUpperCase(),
+      'kategori': kategori,
+      'keterangan': keterangan?.trim().isEmpty ?? true
+          ? null
+          : keterangan!.trim(),
+      'is_published_to_petugas': false,
+      'created_by': adminId,
+    });
     await _refreshAll();
   }
 
@@ -568,14 +647,18 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
     final onlineOfficers = _getOnlineOfficers();
 
     return Scaffold(
-      backgroundColor: const Color(0xFF090B0F),
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0D1118),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
         elevation: 0,
         titleSpacing: 12,
+        shape: const Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0)),
+        ),
         title: Row(
           children: [
-            Image.asset('assets/logo-pk3d.png', height: 24),
+            Image.asset('assets/logo-pk3d.png', height: 26),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -589,9 +672,9 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                      color: Color(0xFF0F172A),
                     ),
                   ),
                   const Text(
@@ -599,9 +682,9 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w500,
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                     ),
                   ),
                 ],
@@ -616,20 +699,23 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF0284C7),
+                    ),
                   )
-                : const Icon(Icons.refresh_rounded, color: Color(0xFF38BDF8)),
+                : const Icon(Icons.refresh_rounded, color: Color(0xFF0284C7)),
             tooltip: 'Refresh Data',
           ),
           IconButton(
             onPressed: _openCreateOfficerDialog,
             icon: const Icon(Icons.person_add_alt_1_rounded,
-                color: Color(0xFF10B981)),
+                color: Color(0xFF059669)),
             tooltip: 'Tambah Petugas',
           ),
           IconButton(
             onPressed: () => unawaited(_logout()),
-            icon: const Icon(Icons.logout_rounded, color: Color(0xFFFCA5A5)),
+            icon: const Icon(Icons.logout_rounded, color: Color(0xFFE11D48)),
             tooltip: 'Logout',
           ),
         ],
@@ -661,33 +747,45 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
             onlineOfficers: onlineOfficers,
             radarZones: _radarZones,
             titikRujukan: _titikRujukan,
+            kegiatanList: _kegiatanList,
             plotingItems: _activePlotingItems,
             jalurEvakuasiList: _activeJalurEvakuasi,
             jalurPipaGasList: _jalurPipaGas,
             focusTarget: _focusTarget,
             onSaveRadarGroup: _saveRadarGroup,
             onDeleteRadarZone: _deleteRadarZone,
+            onToggleRadarPublish: _toggleRadarPublish,
+            onToggleKegiatanPublish: _toggleKegiatanPublish,
+            onCreateKegiatanPloting: _createKegiatanPloting,
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: const Color(0xFF0D1118),
-        indicatorColor: const Color(0x2638BDF8),
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.dashboard_outlined),
-            selectedIcon: Icon(Icons.dashboard_rounded, color: Color(0xFF38BDF8)),
-            label: 'Dashboard',
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.map_outlined),
-            selectedIcon:
-                const Icon(Icons.map_rounded, color: Color(0xFF10B981)),
-            label: 'Peta Live (${onlineOfficers.length})',
-          ),
-        ],
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+        ),
+        child: NavigationBar(
+          height: 62,
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          indicatorColor: const Color(0xFFE0F2FE),
+          selectedIndex: _tabIndex,
+          onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined, color: Color(0xFF64748B)),
+              selectedIcon:
+                  Icon(Icons.dashboard_rounded, color: Color(0xFF0284C7)),
+              label: 'Dashboard',
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.map_outlined, color: Color(0xFF64748B)),
+              selectedIcon:
+                  const Icon(Icons.map_rounded, color: Color(0xFF059669)),
+              label: 'Peta Live (${onlineOfficers.length})',
+            ),
+          ],
+        ),
       ),
     );
   }

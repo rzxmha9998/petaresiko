@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:math' show Point;
+import 'dart:math' show Point, pow;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -27,6 +27,7 @@ class SiagaGisMapView extends StatefulWidget {
   final List<MapOfficerMarker> officers;
   final List<ZonaRisiko> radarZones;
   final List<TitikRujukan> titikRujukan;
+  final List<KegiatanPloting> kegiatanList;
   final List<PlotingItem> plotingItems;
   final List<JalurEvakuasi> jalurEvakuasiList;
   final List<JalurPipaGas> jalurPipaGasList;
@@ -43,6 +44,15 @@ class SiagaGisMapView extends StatefulWidget {
     required double hijauRadius,
   })? onSaveRadarGroup;
   final Future<void> Function(ZonaRisiko zone)? onDeleteRadarZone;
+  final Future<void> Function(ZonaRisiko zone, bool published)?
+      onToggleRadarPublish;
+  final Future<void> Function(String id, bool published)?
+      onToggleKegiatanPublish;
+  final Future<void> Function({
+    required String nama,
+    required String kategori,
+    String? keterangan,
+  })? onCreateKegiatanPloting;
 
   const SiagaGisMapView({
     super.key,
@@ -50,6 +60,7 @@ class SiagaGisMapView extends StatefulWidget {
     required this.officers,
     required this.radarZones,
     required this.titikRujukan,
+    this.kegiatanList = const [],
     required this.plotingItems,
     required this.jalurEvakuasiList,
     this.jalurPipaGasList = const [],
@@ -59,18 +70,22 @@ class SiagaGisMapView extends StatefulWidget {
     this.extraBottomLeftControls,
     this.onSaveRadarGroup,
     this.onDeleteRadarZone,
+    this.onToggleRadarPublish,
+    this.onToggleKegiatanPublish,
+    this.onCreateKegiatanPloting,
   });
 
   @override
   State<SiagaGisMapView> createState() => SiagaGisMapViewState();
 }
 
-class SiagaGisMapViewState extends State<SiagaGisMapView> {
+class SiagaGisMapViewState extends State<SiagaGisMapView>
+    with WidgetsBindingObserver {
   MapLibreMapController? _mapController;
   bool _styleReady = false;
   final Map<String, Symbol> _officerSymbols = {};
 
-  MapBasemap _basemap = MapBasemap.dark;
+  MapBasemap _basemap = MapBasemap.esriGis;
   bool _showRiskLayer = true;
   bool _showRadarLayer = true;
   bool _showOfficersLayer = true;
@@ -80,6 +95,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
   bool _showPuskesmasLayer = false;
   bool _showTrafficLayer = false;
   bool _showGasPipelineLayer = false;
+
+  Timer? _radarPulseTimer;
+  int _pulseStartMs = DateTime.now().millisecondsSinceEpoch;
+  bool _appResumed = true;
 
   // Admin 3-ring radar builder state
   bool _isAddingRadar = false;
@@ -94,7 +113,14 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _showHospitalLayer = widget.isAdmin;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _updateRadarPulseTimer();
   }
 
   Future<void> animateTo(double lat, double lng, {double zoom = 15.8}) async {
@@ -111,6 +137,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     }
     if (widget.radarZones != oldWidget.radarZones) {
       _syncRadarGeoJson();
+      _updateRadarPulseTimer();
     }
     if (widget.titikRujukan != oldWidget.titikRujukan) {
       _syncRujukanGeoJson();
@@ -138,6 +165,8 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _radarPulseTimer?.cancel();
     _radarNameController.dispose();
     super.dispose();
   }
@@ -264,6 +293,21 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
         const LineLayerProperties(
           lineColor: ['get', '_strokeColor'],
           lineWidth: 2.0,
+        ),
+      );
+      await controller.addGeoJsonSource('radar-pulse', {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+      await controller.addLineLayer(
+        'radar-pulse',
+        'radar-pulse-line',
+        const LineLayerProperties(
+          lineCap: 'round',
+          lineJoin: 'round',
+          lineColor: ['coalesce', ['get', '_pulseColor'], '#ef4444'],
+          lineWidth: ['coalesce', ['get', '_pulseWidth'], 2.4],
+          lineOpacity: ['coalesce', ['get', '_pulseOpacity'], 0.55],
         ),
       );
     } catch (_) {}
@@ -552,6 +596,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
 
     _syncRiskGeoJson();
     _syncRadarGeoJson();
+    _updateRadarPulseTimer();
     _syncDraftRadarGeoJson();
     await _syncTrafficLayer();
     _syncGasPipelineGeoJson();
@@ -653,6 +698,92 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
         'features': features,
       }),
     );
+  }
+
+  void _updateRadarPulseTimer() {
+    _radarPulseTimer?.cancel();
+    _radarPulseTimer = null;
+
+    final controller = _mapController;
+    if (controller == null || !_styleReady) return;
+
+    final shouldPulse =
+        _appResumed && _showRadarLayer && widget.radarZones.isNotEmpty;
+    if (!shouldPulse) {
+      unawaited(
+        controller.setGeoJsonSource('radar-pulse', {
+          'type': 'FeatureCollection',
+          'features': <Map<String, dynamic>>[],
+        }),
+      );
+      return;
+    }
+
+    final groupCenters =
+        <String, ({double lat, double lng, double maxRadius, String color})>{};
+    for (final z in widget.radarZones) {
+      final key = z.groupId ?? z.id;
+      final existing = groupCenters[key];
+      final color = switch (z.tingkatRisiko) {
+        'Tinggi' => '#ef4444',
+        'Sedang' => '#f59e0b',
+        _ => '#10b981',
+      };
+      if (existing == null || z.radiusMeter > existing.maxRadius) {
+        groupCenters[key] = (
+          lat: z.latitude,
+          lng: z.longitude,
+          maxRadius: z.radiusMeter < 150 ? 150.0 : z.radiusMeter,
+          color: color,
+        );
+      }
+    }
+    final centers = groupCenters.values.toList();
+    _pulseStartMs = DateTime.now().millisecondsSinceEpoch;
+    const cycleMs = 2400;
+
+    _radarPulseTimer = Timer.periodic(const Duration(milliseconds: 45), (_) {
+      if (!mounted || !_styleReady || !_appResumed || !_showRadarLayer) return;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final basePhase = ((nowMs - _pulseStartMs) % cycleMs) / cycleMs;
+      final features = <Map<String, dynamic>>[];
+
+      for (final c in centers) {
+        for (final offset in const [0.0, 0.5]) {
+          final p = (basePhase + offset) % 1.0;
+          final eased = 1.0 - pow(1.0 - p, 2).toDouble();
+          final radius = c.maxRadius * (0.28 + eased * 0.8);
+          final opacity = (0.68 * pow(1.0 - p, 1.35).toDouble()).clamp(0.0, 1.0);
+          final width = (3.2 - eased * 1.7).clamp(1.2, 3.5);
+          if (opacity > 0.02) {
+            features.add({
+              'type': 'Feature',
+              'properties': {
+                '_pulseColor': c.color,
+                '_pulseOpacity': double.parse(opacity.toStringAsFixed(3)),
+                '_pulseWidth': double.parse(width.toStringAsFixed(2)),
+              },
+              'geometry': {
+                'type': 'LineString',
+                'coordinates': createCircleRingCoords(
+                  c.lat,
+                  c.lng,
+                  radius,
+                  steps: 44,
+                ),
+              },
+            });
+          }
+        }
+      }
+
+      unawaited(
+        controller.setGeoJsonSource('radar-pulse', {
+          'type': 'FeatureCollection',
+          'features': features,
+        }),
+      );
+    });
   }
 
   void _syncDraftRadarGeoJson() {
@@ -1893,6 +2024,44 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
                   ),
                 ],
               ),
+              if (widget.isAdmin && widget.onToggleRadarPublish != null) ...[
+                const SizedBox(height: 8),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await widget.onToggleRadarPublish!(
+                      z,
+                      !z.isPublishedToPetugas,
+                    );
+                  },
+                  icon: Icon(
+                    z.isPublishedToPetugas
+                        ? Icons.visibility_off_rounded
+                        : Icons.visibility_rounded,
+                    size: 18,
+                  ),
+                  label: Text(
+                    z.isPublishedToPetugas
+                        ? 'Sembunyikan dari Petugas (Live)'
+                        : 'Tampilkan ke Petugas (Draft)',
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: z.isPublishedToPetugas
+                        ? const Color(0x26F59E0B)
+                        : const Color(0xFF10B981),
+                    foregroundColor: z.isPublishedToPetugas
+                        ? const Color(0xFFFCD34D)
+                        : const Color(0xFF090B0F),
+                    elevation: 0,
+                    side: z.isPublishedToPetugas
+                        ? const BorderSide(color: Color(0x66F59E0B))
+                        : BorderSide.none,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ],
               if (widget.isAdmin && widget.onDeleteRadarZone != null) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
@@ -2186,6 +2355,544 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     }
   }
 
+  int get _activeLayerCount {
+    var c = 0;
+    if (_showRiskLayer) c++;
+    if (_showRadarLayer) c++;
+    if (_showOfficersLayer) c++;
+    if (_showPlotingLayer) c++;
+    if (_showEvacuationLayer) c++;
+    if (_showHospitalLayer) c++;
+    if (_showPuskesmasLayer) c++;
+    if (_showTrafficLayer) c++;
+    if (_showGasPipelineLayer) c++;
+    return c;
+  }
+
+  void _openLayerStyleSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0D1118),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: Color(0xFF1E293B)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          void toggle(VoidCallback fn) {
+            setState(fn);
+            setSheetState(() {});
+          }
+
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF334155),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Basemap & Layer Peta',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Text(
+                    'GAYA PETA UTAMA',
+                    style: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: MapBasemap.values.map((style) {
+                      final active = _basemap == style;
+                      return GestureDetector(
+                        onTap: () {
+                          if (_basemap == style) return;
+                          toggle(() {
+                            _styleReady = false;
+                            _basemap = style;
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFF0EA5E9)
+                                : const Color(0xFF111822),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: active
+                                  ? const Color(0xFF38BDF8)
+                                  : const Color(0xFF1E293B),
+                            ),
+                          ),
+                          child: Text(
+                            style == MapBasemap.esriGis
+                                ? '${style.label} (Utama)'
+                                : style.label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: active ? Colors.white : const Color(0xFFCBD5E1),
+                            ),
+                          ),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'LAYER OPERASIONAL',
+                    style: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _LayerChip(
+                        icon: Icons.layers_rounded,
+                        label: 'Risiko',
+                        active: _showRiskLayer,
+                        activeColor: const Color(0xFFEF4444),
+                        onTap: () {
+                          toggle(() => _showRiskLayer = !_showRiskLayer);
+                          _syncRiskGeoJson();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.radar_rounded,
+                        label: 'Radar',
+                        active: _showRadarLayer,
+                        activeColor: const Color(0xFFF59E0B),
+                        onTap: () {
+                          toggle(() => _showRadarLayer = !_showRadarLayer);
+                          _syncRadarGeoJson();
+                          _updateRadarPulseTimer();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.location_on_rounded,
+                        label: widget.isAdmin ? 'Petugas' : 'Rekan',
+                        active: _showOfficersLayer,
+                        activeColor: const Color(0xFF10B981),
+                        onTap: () {
+                          toggle(() => _showOfficersLayer = !_showOfficersLayer);
+                          unawaited(_syncOfficerMarkers());
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.flag_rounded,
+                        label: 'Ploting',
+                        active: _showPlotingLayer,
+                        activeColor: const Color(0xFF38BDF8),
+                        onTap: () {
+                          toggle(() => _showPlotingLayer = !_showPlotingLayer);
+                          _syncPlotingGeoJson();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.route_rounded,
+                        label: 'Evakuasi',
+                        active: _showEvacuationLayer,
+                        activeColor: const Color(0xFFF43F5E),
+                        onTap: () {
+                          toggle(() =>
+                              _showEvacuationLayer = !_showEvacuationLayer);
+                          _syncEvacuationGeoJson();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.local_hospital_rounded,
+                        label: 'RS',
+                        active: _showHospitalLayer,
+                        activeColor: const Color(0xFF0EA5E9),
+                        onTap: () {
+                          toggle(() => _showHospitalLayer = !_showHospitalLayer);
+                          _syncRujukanGeoJson();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.medical_services_rounded,
+                        label: 'Puskesmas',
+                        active: _showPuskesmasLayer,
+                        activeColor: const Color(0xFF10B981),
+                        onTap: () {
+                          toggle(() =>
+                              _showPuskesmasLayer = !_showPuskesmasLayer);
+                          _syncRujukanGeoJson();
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.traffic_rounded,
+                        label: 'Lalu Lintas',
+                        active: _showTrafficLayer,
+                        activeColor: const Color(0xFF22C55E),
+                        onTap: () {
+                          toggle(() => _showTrafficLayer = !_showTrafficLayer);
+                          unawaited(_syncTrafficLayer());
+                        },
+                      ),
+                      _LayerChip(
+                        icon: Icons.local_fire_department_rounded,
+                        label: 'Pipa Gas',
+                        active: _showGasPipelineLayer,
+                        activeColor: const Color(0xFFFACC15),
+                        onTap: () {
+                          toggle(() =>
+                              _showGasPipelineLayer = !_showGasPipelineLayer);
+                          _syncGasPipelineGeoJson();
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openAdminPublishSheet() {
+    final namaCtrl = TextEditingController();
+    final ketCtrl = TextEditingController();
+    var kategori = 'kegiatan';
+    var saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0D1118),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: Color(0xFF1E293B)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final uniqueRadars = <String, ZonaRisiko>{};
+          for (final z in widget.radarZones) {
+            final key = z.groupId ?? z.id;
+            uniqueRadars.putIfAbsent(key, () => z);
+          }
+          final radarItems = uniqueRadars.values.toList();
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.72,
+            minChildSize: 0.45,
+            maxChildSize: 0.92,
+            builder: (_, scrollCtrl) => SafeArea(
+              child: ListView(
+                controller: scrollCtrl,
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  12,
+                  16,
+                  MediaQuery.of(ctx).viewInsets.bottom + 20,
+                ),
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF334155),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Publikasi ke Akun Petugas',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Item baru otomatis Draft Admin. Aktifkan sakelar agar tampil di Web & APK Petugas.',
+                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                  ),
+                  if (widget.onCreateKegiatanPloting != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF111822),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFF1E293B)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Text(
+                            'Buat Plotingan Baru (Default Draft)',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () =>
+                                      setSheetState(() => kategori = 'kegiatan'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: kategori == 'kegiatan'
+                                          ? const Color(0x2614B8A6)
+                                          : const Color(0xFF0D1118),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: kategori == 'kegiatan'
+                                            ? const Color(0xFF2DD4BF)
+                                            : const Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Ploting Kegiatan',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setSheetState(
+                                      () => kategori = 'krisis_kesehatan'),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: kategori == 'krisis_kesehatan'
+                                          ? const Color(0x26F43F5E)
+                                          : const Color(0xFF0D1118),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: kategori == 'krisis_kesehatan'
+                                            ? const Color(0xFFFB7185)
+                                            : const Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'Krisis Kesehatan',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: namaCtrl,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              hintText: 'Nama (mis. KRISIS BANJIR JAKTIM)',
+                              hintStyle: TextStyle(color: Color(0xFF64748B)),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          ElevatedButton(
+                            onPressed: saving
+                                ? null
+                                : () async {
+                                    if (namaCtrl.text.trim().isEmpty) return;
+                                    setSheetState(() => saving = true);
+                                    try {
+                                      await widget.onCreateKegiatanPloting!(
+                                        nama: namaCtrl.text,
+                                        kategori: kategori,
+                                        keterangan: ketCtrl.text,
+                                      );
+                                      namaCtrl.clear();
+                                      ketCtrl.clear();
+                                    } finally {
+                                      if (ctx.mounted) {
+                                        setSheetState(() => saving = false);
+                                      }
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0EA5E9),
+                              foregroundColor: Colors.white,
+                            ),
+                            child: Text(
+                              saving ? 'Menyimpan...' : 'Simpan Draft Plotingan',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  const Text(
+                    'PLOTING KEGIATAN & KRISIS KESEHATAN',
+                    style: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (widget.kegiatanList.isEmpty)
+                    const Text(
+                      'Belum ada plotingan.',
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                    )
+                  else
+                    ...widget.kegiatanList.map((k) {
+                      final live = k.isPublishedToPetugas;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          k.namaKegiatan,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${k.isKrisisKesehatan ? "Krisis Kesehatan" : "Ploting Kegiatan"} • ${live ? "Live di Petugas" : "Draft Admin"}',
+                          style: TextStyle(
+                            color: live
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFFFBBF24),
+                            fontSize: 11,
+                          ),
+                        ),
+                        trailing: Switch(
+                          value: live,
+                          activeThumbColor: const Color(0xFF10B981),
+                          onChanged: widget.onToggleKegiatanPublish == null
+                              ? null
+                              : (val) async {
+                                  await widget.onToggleKegiatanPublish!(
+                                      k.id, val);
+                                  if (ctx.mounted) setSheetState(() {});
+                                },
+                        ),
+                      );
+                    }),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'ZONA RADAR RISIKO',
+                    style: TextStyle(
+                      color: Color(0xFF94A3B8),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (radarItems.isEmpty)
+                    const Text(
+                      'Belum ada zona radar.',
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+                    )
+                  else
+                    ...radarItems.map((z) {
+                      final live = z.isPublishedToPetugas;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          z.namaZona,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          live ? 'Live di Petugas' : 'Draft Admin',
+                          style: TextStyle(
+                            color: live
+                                ? const Color(0xFF34D399)
+                                : const Color(0xFFFBBF24),
+                            fontSize: 11,
+                          ),
+                        ),
+                        trailing: Switch(
+                          value: live,
+                          activeThumbColor: const Color(0xFF10B981),
+                          onChanged: widget.onToggleRadarPublish == null
+                              ? null
+                              : (val) async {
+                                  await widget.onToggleRadarPublish!(z, val);
+                                  if (ctx.mounted) setSheetState(() {});
+                                },
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -2210,172 +2917,53 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
           tiltGesturesEnabled: true,
         ),
 
-        // Top 1-Row Scrollable Layer & Style Toolbar
+        // Compact Top-Right Floating Pill (keeps >90% screen clear for the map)
         Positioned(
           top: 10,
           right: 10,
-          left: 10,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: _openLayerStyleSheet,
+              borderRadius: BorderRadius.circular(14),
               child: Container(
-                padding: const EdgeInsets.all(4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF0D1118),
-                  borderRadius: BorderRadius.circular(12),
+                  color: const Color(0xE80D1118),
+                  borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: const Color(0xFF1E293B)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x40000000),
+                      blurRadius: 10,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _LayerChip(
-                      icon: Icons.layers_rounded,
-                      label: 'Risiko',
-                      active: _showRiskLayer,
-                      activeColor: const Color(0xFFEF4444),
-                      onTap: () {
-                        setState(() => _showRiskLayer = !_showRiskLayer);
-                        _syncRiskGeoJson();
-                      },
+                    const Icon(
+                      Icons.layers_rounded,
+                      size: 16,
+                      color: Color(0xFF38BDF8),
                     ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.radar_rounded,
-                      label: 'Radar',
-                      active: _showRadarLayer,
-                      activeColor: const Color(0xFFF59E0B),
-                      onTap: () {
-                        setState(() => _showRadarLayer = !_showRadarLayer);
-                        _syncRadarGeoJson();
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.location_on_rounded,
-                      label: widget.isAdmin ? 'Petugas' : 'Rekan',
-                      active: _showOfficersLayer,
-                      activeColor: const Color(0xFF10B981),
-                      onTap: () {
-                        setState(
-                            () => _showOfficersLayer = !_showOfficersLayer);
-                        unawaited(_syncOfficerMarkers());
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.flag_rounded,
-                      label: 'Ploting',
-                      active: _showPlotingLayer,
-                      activeColor: const Color(0xFF38BDF8),
-                      onTap: () {
-                        setState(() => _showPlotingLayer = !_showPlotingLayer);
-                        _syncPlotingGeoJson();
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.route_rounded,
-                      label: 'Evakuasi',
-                      active: _showEvacuationLayer,
-                      activeColor: const Color(0xFFF43F5E),
-                      onTap: () {
-                        setState(() =>
-                            _showEvacuationLayer = !_showEvacuationLayer);
-                        _syncEvacuationGeoJson();
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.local_hospital_rounded,
-                      label: 'RS',
-                      active: _showHospitalLayer,
-                      activeColor: const Color(0xFF0EA5E9),
-                      onTap: () {
-                        setState(
-                            () => _showHospitalLayer = !_showHospitalLayer);
-                        _syncRujukanGeoJson();
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.medical_services_rounded,
-                      label: 'PKM',
-                      active: _showPuskesmasLayer,
-                      activeColor: const Color(0xFF10B981),
-                      onTap: () {
-                        setState(
-                            () => _showPuskesmasLayer = !_showPuskesmasLayer);
-                        _syncRujukanGeoJson();
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.traffic_rounded,
-                      label: 'Lalu Lintas',
-                      active: _showTrafficLayer,
-                      activeColor: const Color(0xFF22C55E),
-                      onTap: () {
-                        setState(
-                            () => _showTrafficLayer = !_showTrafficLayer);
-                        unawaited(_syncTrafficLayer());
-                      },
-                    ),
-                    const SizedBox(width: 4),
-                    _LayerChip(
-                      icon: Icons.local_fire_department_rounded,
-                      label: 'Pipa Gas',
-                      active: _showGasPipelineLayer,
-                      activeColor: const Color(0xFFFACC15),
-                      onTap: () {
-                        setState(
-                            () => _showGasPipelineLayer = !_showGasPipelineLayer);
-                        _syncGasPipelineGeoJson();
-                      },
-                    ),
-                    Container(
-                      width: 1,
-                      height: 18,
-                      margin: const EdgeInsets.symmetric(horizontal: 6),
-                      color: const Color(0xFF1E293B),
-                    ),
-                    for (final style in MapBasemap.values) ...[
-                      GestureDetector(
-                        onTap: () {
-                          if (_basemap == style) return;
-                          setState(() {
-                            _styleReady = false;
-                            _basemap = style;
-                          });
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _basemap == style
-                                ? const Color(0xFF38BDF8)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(7),
-                          ),
-                          child: Text(
-                            style.label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: _basemap == style
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: _basemap == style
-                                  ? const Color(0xFF090B0F)
-                                  : const Color(0xFF94A3B8),
-                            ),
-                          ),
-                        ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${_basemap.label} • $_activeLayerCount Layer',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
                       ),
-                      if (style != MapBasemap.values.last)
-                        const SizedBox(width: 3),
-                    ],
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: Color(0xFF94A3B8),
+                    ),
                   ],
                 ),
               ),
@@ -2433,7 +3021,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
             ),
           ),
 
-        // Bottom-Left Controls (Petugas quick pills or Admin "+ Tambah Zona Radar")
+        // Bottom-Left Controls (Petugas quick pills or Admin "+ Radar" & "Publikasi")
         if (widget.extraBottomLeftControls != null)
           Positioned(
             bottom: 38,
@@ -2444,32 +3032,61 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
             widget.onSaveRadarGroup != null &&
             !_isAddingRadar)
           Positioned(
-            bottom: 36,
+            bottom: 24,
             left: 12,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                setState(() {
-                  _isAddingRadar = true;
-                  _draftLat = null;
-                  _draftLng = null;
-                });
-                _syncDraftRadarGeoJson();
-              },
-              icon: const Icon(Icons.add_location_alt_rounded, size: 17),
-              label: const Text('Tambah Zona Radar'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFF59E0B),
-                foregroundColor: const Color(0xFF090B0F),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _isAddingRadar = true;
+                      _draftLat = null;
+                      _draftLng = null;
+                    });
+                    _syncDraftRadarGeoJson();
+                  },
+                  icon: const Icon(Icons.add_location_alt_rounded, size: 16),
+                  label: const Text('Radar'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFF59E0B),
+                    foregroundColor: const Color(0xFF090B0F),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
                 ),
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: _openAdminPublishSheet,
+                  icon: const Icon(Icons.visibility_rounded, size: 16),
+                  label: const Text('Publikasi'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xE80D1118),
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: Color(0xFF334155)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
 

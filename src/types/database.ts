@@ -42,6 +42,7 @@ export interface ZonaRisiko {
   fill_opacity: number;
   deskripsi: string;
   group_id?: string | null;
+  is_published_to_petugas?: boolean;
   created_by?: string | null;
   created_at: string;
 }
@@ -112,13 +113,17 @@ export type PlotingItemTipe =
   | "stage"
   | "vip";
 
+export type KegiatanKategori = "kegiatan" | "krisis_kesehatan";
+
 export interface KegiatanPloting {
   id: string;
   nama_kegiatan: string;
+  kategori?: KegiatanKategori;
   keterangan?: string | null;
   center_lat?: number | null;
   center_lng?: number | null;
   zoom: number;
+  is_published_to_petugas?: boolean;
   created_by?: string | null;
   created_at: string;
   updated_at: string;

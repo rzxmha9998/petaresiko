@@ -5,8 +5,13 @@ class AdminOfficerItem {
   final OfficerProfile profile;
   final OfficerLivePosition? location;
 
-  const AdminOfficerItem({required this.profile, this.location});
+  const AdminOfficerItem({
+    required this.profile,
+    this.location,
+  });
 }
+
+enum TmaRegionFilter { all, jakarta, katulampa, tangerang }
 
 class AdminDashboardScreen extends StatefulWidget {
   final List<AdminOfficerItem> onlineOfficers;
@@ -35,153 +40,251 @@ class AdminDashboardScreen extends StatefulWidget {
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   TmaRegionFilter _regionFilter = TmaRegionFilter.all;
 
+  bool _matchesRegion(TmaBanjir tma, TmaRegionFilter filter) {
+    if (filter == TmaRegionFilter.all) return true;
+    final wilayah = tma.wilayah.toLowerCase();
+    final pintu = tma.pintuAir.toLowerCase();
+    switch (filter) {
+      case TmaRegionFilter.jakarta:
+        return wilayah.contains('jakarta') ||
+            wilayah.contains('dki') ||
+            (!wilayah.contains('katulampa') &&
+                !pintu.contains('katulampa') &&
+                !wilayah.contains('tangerang') &&
+                !pintu.contains('cisadane'));
+      case TmaRegionFilter.katulampa:
+        return wilayah.contains('katulampa') ||
+            pintu.contains('katulampa') ||
+            wilayah.contains('bogor');
+      case TmaRegionFilter.tangerang:
+        return wilayah.contains('tangerang') ||
+            pintu.contains('tangerang') ||
+            pintu.contains('cisadane');
+      case TmaRegionFilter.all:
+        return true;
+    }
+  }
+
+  String _highestSiagaLabel() {
+    var highest = 4;
+    var label = 'Normal';
+    for (final tma in widget.tmaList) {
+      final s = tma.statusSiaga.toLowerCase();
+      if (s.contains('siaga 1') || s.contains('awas')) return 'Siaga 1';
+      if ((s.contains('siaga 2') || s.contains('siaga ii')) && highest > 2) {
+        highest = 2;
+        label = 'Siaga 2';
+      } else if ((s.contains('siaga 3') || s.contains('waspada')) &&
+          highest > 3) {
+        highest = 3;
+        label = 'Siaga 3';
+      }
+    }
+    return label;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final liveGpsCount = widget.onlineOfficers
+    final gpsLiveCount = widget.onlineOfficers
         .where((o) => isOfficerGpsLive(o.location?.updatedAt))
         .length;
-
-    TmaBanjir? highestTma;
-    if (widget.tmaList.isNotEmpty) {
-      final sorted = [...widget.tmaList]..sort((a, b) {
-          final pA = getSiagaPriority(a.statusSiaga);
-          final pB = getSiagaPriority(b.statusSiaga);
-          if (pB != pA) return pB.compareTo(pA);
-          return b.tinggiCm.compareTo(a.tinggiCm);
-        });
-      highestTma = sorted.first;
-    }
-
-    final filteredTma = _regionFilter == TmaRegionFilter.all
-        ? widget.tmaList
-        : widget.tmaList
-            .where((t) => getTmaRegionCategory(t) == _regionFilter)
-            .toList();
+    final publishedRadarCount =
+        widget.radarZones.where((z) => z.isPublishedToPetugas).length;
+    final filteredTma =
+        widget.tmaList.where((t) => _matchesRegion(t, _regionFilter)).toList();
 
     return RefreshIndicator(
-      color: const Color(0xFF38BDF8),
-      backgroundColor: const Color(0xFF0D1118),
       onRefresh: widget.onRefresh,
+      color: const Color(0xFF0284C7),
+      backgroundColor: Colors.white,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
         children: [
+          // Command Banner (Clean White V18)
           Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: const Color(0xFF0D1118),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF1E293B)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.shield_outlined, color: Color(0xFF38BDF8), size: 20),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'SiagaGIS',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        'Sistem Informasi Geografis Siaga Risiko',
-                        style: TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
+              gradient: const LinearGradient(
+                colors: [Colors.white, Color(0xFFF0F9FF)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x0A0F172A),
+                  blurRadius: 14,
+                  offset: Offset(0, 4),
                 ),
               ],
-            ),
-          ),
-          // 4 KPI Cards (2x2 Grid)
-          GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 10,
-            childAspectRatio: 1.5,
-            children: [
-              _KpiCard(
-                title: 'Petugas Online',
-                value: widget.onlineOfficers.length,
-                subtitle: '$liveGpsCount GPS aktif',
-                icon: Icons.groups_rounded,
-                accentColor: const Color(0xFF10B981),
-              ),
-              _KpiCard(
-                title: 'Total Zona Radar',
-                value: widget.radarZones.length,
-                subtitle: 'Cincin & area pantau',
-                icon: Icons.radar_rounded,
-                accentColor: const Color(0xFFF59E0B),
-              ),
-              _KpiCard(
-                title: 'TMA Tertinggi',
-                value: highestTma?.tinggiCm ?? 0,
-                suffix: ' cm',
-                badgeText: highestTma?.statusSiaga ?? 'Normal',
-                subtitle: highestTma?.pintuAir ?? 'Belum ada data',
-                icon: Icons.warning_amber_rounded,
-                accentColor: getSiagaColor(highestTma?.statusSiaga ?? 'Normal'),
-              ),
-              _KpiCard(
-                title: 'Pos Pantau Aktif',
-                value: widget.tmaList.length,
-                subtitle: 'DKI • Katulampa • TNG',
-                icon: Icons.water_rounded,
-                accentColor: const Color(0xFF38BDF8),
-              ),
-            ],
-          ),
-
-          const SizedBox(height: 18),
-
-          // Daftar Unit Petugas Aktif
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF0D1118),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF1E293B)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.local_hospital_rounded,
-                      size: 16,
-                      color: Color(0xFF10B981),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0F2FE),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: const Text(
+                        'COMMAND CENTER PK3D',
+                        style: TextStyle(
+                          color: Color(0xFF0369A1),
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 8),
+                    const Spacer(),
                     Text(
-                      'Unit Petugas Aktif (${widget.onlineOfficers.length})',
+                      'Sync ${formatWibTime(widget.lastRefreshedAt)}',
                       style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF64748B),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Kesiapsiagaan SiagaGIS DKI Jakarta',
+                  style: TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Status TMA tertinggi: ${_highestSiagaLabel()} • $publishedRadarCount Radar aktif ke Petugas',
+                  style: const TextStyle(
+                    color: Color(0xFF475569),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          // 4 KPI Cards Grid (Clean White V18)
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.48,
+            children: [
+              _KpiCard(
+                title: 'Petugas Aktif',
+                value: widget.onlineOfficers.length,
+                badgeText: '$gpsLiveCount GPS Live',
+                subtitle: 'Online / Siaga',
+                icon: Icons.people_alt_rounded,
+                accentColor: const Color(0xFF059669),
+              ),
+              _KpiCard(
+                title: 'Zona Radar',
+                value: widget.radarZones.length,
+                badgeText: '$publishedRadarCount Live',
+                subtitle: 'Cincin risiko & draft',
+                icon: Icons.radar_rounded,
+                accentColor: const Color(0xFFD97706),
+              ),
+              _KpiCard(
+                title: 'Pos Pantau TMA',
+                value: widget.tmaList.length,
+                badgeText: _highestSiagaLabel(),
+                subtitle: 'Jakarta • Katulampa • TNG',
+                icon: Icons.waves_rounded,
+                accentColor: const Color(0xFF0284C7),
+              ),
+              _KpiCard(
+                title: 'GPS Terdeteksi',
+                value: gpsLiveCount,
+                subtitle: 'Pergerakan real-time',
+                icon: Icons.my_location_rounded,
+                accentColor: const Color(0xFF0D9488),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
+          // Active Field Officers Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x080F172A),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Unit Petugas Aktif',
+                        style: TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFA7F3D0)),
+                      ),
+                      child: Text(
+                        '${widget.onlineOfficers.length} Unit',
+                        style: const TextStyle(
+                          color: Color(0xFF047857),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
                 if (widget.onlineOfficers.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text(
-                      'Belum ada petugas yang sedang online saat ini.',
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: const Text(
+                      'Belum ada unit petugas yang online saat ini.',
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                     ),
                   )
                 else
@@ -192,27 +295,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
                       final item = widget.onlineOfficers[idx];
-                      final gpsLive = isOfficerGpsLive(item.location?.updatedAt);
+                      final pos = item.location;
+                      final gpsLive = isOfficerGpsLive(pos?.updatedAt);
                       return Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 12,
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF111822),
+                          color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: const Color(0xFF1E293B)),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: Row(
                           children: [
                             Container(
-                              width: 9,
-                              height: 9,
+                              width: 10,
+                              height: 10,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: gpsLive
-                                    ? const Color(0xFF34D399)
-                                    : const Color(0xFF64748B),
+                                    ? const Color(0xFF10B981)
+                                    : const Color(0xFFF59E0B),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -225,17 +329,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      color: Colors.white,
+                                      color: Color(0xFF0F172A),
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    '${item.profile.unitTim} • ${gpsLive ? "GPS Live" : "Standby"} • ${item.location != null ? "${item.location!.kecepatanKmh.toStringAsFixed(1)} km/j" : "—"}',
+                                    'Unit ${item.profile.unitTim} • ${gpsLive ? "GPS Live" : "Standby"} • ${(pos?.kecepatanKmh ?? 0).round()} km/j',
                                     style: const TextStyle(
-                                      color: Color(0xFF94A3B8),
-                                      fontSize: 11.5,
+                                      color: Color(0xFF64748B),
+                                      fontSize: 11,
                                     ),
                                   ),
                                 ],
@@ -243,16 +347,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                             TextButton.icon(
                               onPressed: () => widget.onViewOfficerOnMap(item),
-                              icon: const Icon(
-                                Icons.map_rounded,
-                                size: 15,
-                                color: Color(0xFF38BDF8),
-                              ),
-                              label: const Text(
-                                'Lihat di Peta',
-                                style: TextStyle(
-                                  color: Color(0xFF38BDF8),
-                                  fontSize: 11.5,
+                              icon: const Icon(Icons.map_rounded, size: 16),
+                              label: const Text('Peta'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF0284C7),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -265,56 +369,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
 
-          const SizedBox(height: 18),
-
-          // Panel TMA Banjir Realtime
+          // TMA Banjir Realtime Panel (Clean White V18)
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: const Color(0xFF0D1118),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFF1E293B)),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x080F172A),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.waves_rounded,
-                      size: 16,
-                      color: Color(0xFF38BDF8),
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'Pemantauan TMA Banjir Realtime',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      formatWibTime(widget.lastRefreshedAt),
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 10.5,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
                 const Text(
-                  'Auto-refresh 30 detik + Supabase Realtime',
-                  style: TextStyle(color: Color(0xFF64748B), fontSize: 11),
+                  'TMA Banjir Realtime',
+                  style: TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text(
+                  'DKI Jakarta, Bendung Katulampa & Tangerang',
+                  style: TextStyle(
+                    color: Color(0xFF64748B),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
                 const SizedBox(height: 10),
-
-                // Region Filter Chips
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -350,13 +442,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-
                 if (filteredTma.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text(
                       'Belum ada data TMA untuk wilayah ini.',
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                     ),
                   )
                 else
@@ -374,19 +465,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         _ => Icons.trending_flat_rounded,
                       };
                       final trendColor = switch (tma.tren.toLowerCase()) {
-                        'naik' => const Color(0xFFF87171),
-                        'turun' => const Color(0xFF34D399),
-                        _ => const Color(0xFF94A3B8),
+                        'naik' => const Color(0xFFE11D48),
+                        'turun' => const Color(0xFF059669),
+                        _ => const Color(0xFF64748B),
                       };
 
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF111822),
+                          color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: siagaColor.withValues(alpha: 0.3),
-                          ),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: Row(
                           children: [
@@ -397,7 +486,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   Text(
                                     tma.pintuAir,
                                     style: const TextStyle(
-                                      color: Colors.white,
+                                      color: Color(0xFF0F172A),
                                       fontSize: 13,
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -406,7 +495,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   Text(
                                     '${tma.wilayah} • ${tma.sungai}',
                                     style: const TextStyle(
-                                      color: Color(0xFF94A3B8),
+                                      color: Color(0xFF64748B),
                                       fontSize: 11,
                                     ),
                                   ),
@@ -419,13 +508,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                           vertical: 2,
                                         ),
                                         decoration: BoxDecoration(
-                                          color:
-                                              siagaColor.withValues(alpha: 0.16),
+                                          color: siagaColor.withValues(alpha: 0.14),
                                           borderRadius:
                                               BorderRadius.circular(6),
                                           border: Border.all(
                                             color: siagaColor.withValues(
-                                                alpha: 0.45),
+                                                alpha: 0.4),
                                           ),
                                         ),
                                         child: Text(
@@ -433,7 +521,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                           style: TextStyle(
                                             color: siagaColor,
                                             fontSize: 10.5,
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight: FontWeight.w800,
                                           ),
                                         ),
                                       ),
@@ -460,9 +548,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 Text(
                                   '${tma.tinggiCm} cm',
                                   style: const TextStyle(
-                                    color: Colors.white,
+                                    color: Color(0xFF0F172A),
                                     fontSize: 18,
-                                    fontWeight: FontWeight.w800,
+                                    fontWeight: FontWeight.w900,
                                     fontFamily: 'monospace',
                                   ),
                                 ),
@@ -493,7 +581,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 class _KpiCard extends StatelessWidget {
   final String title;
   final int value;
-  final String suffix;
   final String? badgeText;
   final String subtitle;
   final IconData icon;
@@ -502,7 +589,6 @@ class _KpiCard extends StatelessWidget {
   const _KpiCard({
     required this.title,
     required this.value,
-    this.suffix = '',
     this.badgeText,
     required this.subtitle,
     required this.icon,
@@ -514,9 +600,16 @@ class _KpiCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF0D1118),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF1E293B)),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x060F172A),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,13 +623,13 @@ class _KpiCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: Color(0xFF94A3B8),
+                    color: Color(0xFF475569),
                     fontSize: 11,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              Icon(icon, size: 16, color: accentColor),
+              Icon(icon, size: 17, color: accentColor),
             ],
           ),
           Row(
@@ -548,30 +641,34 @@ class _KpiCard extends StatelessWidget {
                 duration: const Duration(milliseconds: 450),
                 curve: Curves.easeOutCubic,
                 builder: (_, val, _) => Text(
-                  '${val.round()}$suffix',
+                  '${val.round()}',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF0F172A),
                     fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                     fontFamily: 'monospace',
                   ),
                 ),
               ),
               if (badgeText != null) ...[
                 const SizedBox(width: 6),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: TextStyle(
-                      color: accentColor,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      badgeText!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: accentColor,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ),
@@ -582,7 +679,11 @@ class _KpiCard extends StatelessWidget {
             subtitle,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF64748B), fontSize: 10.5),
+            style: const TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ],
       ),
@@ -608,18 +709,18 @@ class _RegionChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF38BDF8) : const Color(0xFF111822),
-          borderRadius: BorderRadius.circular(8),
+          color: selected ? const Color(0xFF0F172A) : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: selected ? const Color(0xFF38BDF8) : const Color(0xFF1E293B),
+            color: selected ? const Color(0xFF0F172A) : const Color(0xFFE2E8F0),
           ),
         ),
         child: Text(
           label,
           style: TextStyle(
             fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-            color: selected ? const Color(0xFF090B0F) : const Color(0xFFCBD5E1),
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : const Color(0xFF475569),
           ),
         ),
       ),

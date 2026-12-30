@@ -1,208 +1,194 @@
 @import "tailwindcss";
 
 :root {
-  color-scheme: dark;
-  --background: #070a10;
-  --foreground: #f4f4f5;
-  --glass-bg: rgba(13, 18, 28, 0.72);
-  --glass-bg-strong: rgba(11, 15, 24, 0.86);
-  --glass-border: rgba(148, 163, 184, 0.14);
-  --glass-highlight: rgba(255, 255, 255, 0.05);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --bg-canvas: #f8fafc;
+  --surface-card: rgba(255, 255, 255, 0.92);
+  --surface-glass: rgba(255, 255, 255, 0.72);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --border-subtle: rgba(226, 232, 240, 0.85);
 }
 
 html,
 body {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  background: var(--background);
-  color: var(--foreground);
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle grain texture overlay */
+/* Glass Sidebar V10 & Clean White Bento V18 */
+.glass-sidebar-v10 {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-right: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 8px 32px rgba(15, 23, 42, 0.06);
+}
+
+.bento-card-v18 {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 16px rgba(15, 23, 42, 0.03);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease;
+}
+
+.bento-card-v18:hover {
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06), 0 12px 28px rgba(15, 23, 42, 0.05);
+}
+
+/* GPU-composited Parallax helper (desktop only) */
+.parallax-gpu {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Subtle grain overlay & aurora login ribbons */
+.grain-overlay,
 .aurora-grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.045'/%3E%3C/svg%3E");
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 0);
+  background-size: 20px 20px;
 }
 
-/* Glassmorphism surfaces for Dashboard & Login (avoid over MapLibre canvas) */
-.glass-sidebar {
-  background: var(--glass-bg-strong);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-color: var(--glass-border);
+@keyframes auroraDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(5%, 4%, 0) scale(1.06);
+  }
 }
 
-.glass-panel {
-  background: var(--glass-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-highlight);
-}
-
-.glass-card {
-  background: rgba(15, 21, 33, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-}
-
-.glass-pill {
-  background: rgba(15, 23, 36, 0.75);
-  border: 1px solid rgba(148, 163, 184, 0.18);
-}
-
-@keyframes aurora-drift-a {
-  0%, 100% { transform: translate3d(-4%, -2%, 0) scale(1); }
-  50% { transform: translate3d(5%, 4%, 0) scale(1.08); }
-}
-
-@keyframes aurora-drift-b {
-  0%, 100% { transform: translate3d(4%, 3%, 0) scale(1.04); }
-  50% { transform: translate3d(-5%, -3%, 0) scale(0.96); }
+@keyframes auroraDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-5%, -4%, 0) scale(1.05);
+  }
 }
 
 .aurora-ribbon-a {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: aurora-drift-a 16s ease-in-out infinite;
-  }
+  animation: auroraDriftA 14s ease-in-out infinite;
+  will-change: transform;
 }
 
 .aurora-ribbon-b {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: aurora-drift-b 20s ease-in-out infinite;
-  }
+  animation: auroraDriftB 18s ease-in-out infinite;
+  will-change: transform;
 }
 
-.maplibregl-map {
-  font-family: var(--font-sans);
-  background: #0b111a;
+.glass-panel {
+  background: rgba(13, 17, 24, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.maplibregl-popup-content {
-  border-radius: 12px !important;
-  padding: 10px 12px !important;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45) !important;
-}
-
-.maplibregl-ctrl-attrib.maplibregl-compact {
-  background: rgba(9, 11, 15, 0.88) !important;
-  color: #a1a1aa !important;
-  border: 1px solid rgba(63, 63, 70, 0.5);
-}
-
-.maplibregl-ctrl-attrib a {
-  color: #7dd3fc !important;
-}
-
-.maplibregl-ctrl-attrib-button {
-  filter: invert(0.85);
-}
-
-/* Lightweight compositor-only UI motion */
-@keyframes panel-in {
+@keyframes modalEnter {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translate3d(0, 10px, 0) scale(0.975);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: scale(0.97) translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-.panel-enter {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .modal-enter {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: modal-in 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth panel & modal entrance */
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
+.panel-enter {
+  animation: panelEnter 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .btn-tactile {
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease,
-    transform 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .btn-tactile:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-.card-interactive {
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease,
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+/* Custom sleek scrollbars */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
 
-@media (hover: hover) {
-  .card-interactive:hover {
-    transform: translateY(-1px);
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.65);
+}
+
+/* MapLibre popup & attribution polish */
+.maplibregl-popup-content {
+  border-radius: 14px !important;
+  padding: 12px 14px !important;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.22) !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+}
+
+.maplibregl-popup-close-button {
+  padding: 4px 8px !important;
+  font-size: 16px !important;
+  color: #475569 !important;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  margin: 0 8px 8px 0 !important;
+  background-color: rgba(15, 23, 42, 0.65) !important;
+  color: #cbd5e1 !important;
+  border-radius: 9999px !important;
+}
+
+.maplibregl-ctrl-attrib.maplibregl-compact a {
+  color: #e2e8f0 !important;
+}
+
+/* Respect prefers-reduced-motion */
+@media (prefers-reduced-motion: reduce) {
+  .panel-enter,
+  .parallax-gpu,
+  .btn-tactile,
+  .bento-card-v18 {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
   }
 }
 
-/* Subtle dark scrollbar */
-.thin-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(113, 113, 122, 0.45) transparent;
-}
-
-@keyframes radar-pulse {
-  0% { transform: scale(0.9); opacity: 0.85; }
-  70% { transform: scale(2.4); opacity: 0; }
-  100% { transform: scale(2.4); opacity: 0; }
-}
-
-.radar-ring-pulse {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: radar-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  }
-}
-
-@keyframes ambulance-beacon {
-  0% { transform: scale(0.75); opacity: 0.85; }
-  70% { transform: scale(1.75); opacity: 0; }
-  100% { transform: scale(1.75); opacity: 0; }
-}
-
-.ambulance-beacon-pulse {
-  @media (prefers-reduced-motion: no-preference) {
-    animation: ambulance-beacon 1.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-  }
-}
-
+/* Clean print layout for Briefing Mode */
 @media print {
   .no-print {
     display: none !important;
   }
 }
-

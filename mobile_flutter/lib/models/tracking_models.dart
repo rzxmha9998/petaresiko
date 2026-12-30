@@ -79,6 +79,7 @@ class ZonaRisiko {
   final double? fillOpacity;
   final String? deskripsi;
   final String? groupId;
+  final bool isPublishedToPetugas;
   final DateTime? createdAt;
 
   const ZonaRisiko({
@@ -94,6 +95,7 @@ class ZonaRisiko {
     this.fillOpacity,
     this.deskripsi,
     this.groupId,
+    this.isPublishedToPetugas = false,
     this.createdAt,
   });
 
@@ -111,6 +113,7 @@ class ZonaRisiko {
       fillOpacity: (json['fill_opacity'] as num?)?.toDouble(),
       deskripsi: json['deskripsi'] as String?,
       groupId: json['group_id'] as String?,
+      isPublishedToPetugas: (json['is_published_to_petugas'] as bool?) ?? false,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String)
           : null,
@@ -315,18 +318,26 @@ class TitikRujukan {
 class KegiatanPloting {
   final String id;
   final String namaKegiatan;
+  final String kategori;
+  final bool isPublishedToPetugas;
   final DateTime? createdAt;
 
   const KegiatanPloting({
     required this.id,
     required this.namaKegiatan,
+    this.kategori = 'kegiatan',
+    this.isPublishedToPetugas = false,
     this.createdAt,
   });
+
+  bool get isKrisisKesehatan => kategori == 'krisis_kesehatan';
 
   factory KegiatanPloting.fromJson(Map<String, dynamic> json) {
     return KegiatanPloting(
       id: json['id'] as String,
       namaKegiatan: (json['nama_kegiatan'] as String?) ?? 'Kegiatan',
+      kategori: (json['kategori'] as String?) ?? 'kegiatan',
+      isPublishedToPetugas: (json['is_published_to_petugas'] as bool?) ?? false,
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'] as String)
           : null,

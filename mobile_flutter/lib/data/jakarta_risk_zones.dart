@@ -1,15 +1,79 @@
 import 'dart:convert';
 
-enum MapBasemap { dark, city, satellite }
+enum MapBasemap { esriGis, esriStreet, dark, city, satellite }
 
 extension MapBasemapExt on MapBasemap {
   String get label => switch (this) {
+        MapBasemap.esriGis => 'Esri GIS',
+        MapBasemap.esriStreet => 'Esri Street',
         MapBasemap.dark => 'Gelap',
         MapBasemap.city => 'Kota',
         MapBasemap.satellite => 'Satelit',
       };
 
   String get styleString => switch (this) {
+        MapBasemap.esriGis => jsonEncode({
+            'version': 8,
+            'sources': {
+              'esri-world-imagery': {
+                'type': 'raster',
+                'tiles': [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                ],
+                'tileSize': 256,
+                'attribution': '© Esri World Imagery',
+                'maxzoom': 18,
+              },
+              'esri-boundaries-places': {
+                'type': 'raster',
+                'tiles': [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+                ],
+                'tileSize': 256,
+                'attribution': '© Esri Reference',
+                'maxzoom': 18,
+              },
+            },
+            'layers': [
+              {
+                'id': 'esri-world-imagery-layer',
+                'type': 'raster',
+                'source': 'esri-world-imagery',
+                'minzoom': 0,
+                'maxzoom': 19,
+              },
+              {
+                'id': 'esri-boundaries-places-layer',
+                'type': 'raster',
+                'source': 'esri-boundaries-places',
+                'minzoom': 0,
+                'maxzoom': 19,
+              },
+            ],
+          }),
+        MapBasemap.esriStreet => jsonEncode({
+            'version': 8,
+            'sources': {
+              'esri-world-street': {
+                'type': 'raster',
+                'tiles': [
+                  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
+                ],
+                'tileSize': 256,
+                'attribution': '© Esri World Street Map',
+                'maxzoom': 18,
+              },
+            },
+            'layers': [
+              {
+                'id': 'esri-world-street-layer',
+                'type': 'raster',
+                'source': 'esri-world-street',
+                'minzoom': 0,
+                'maxzoom': 19,
+              },
+            ],
+          }),
         MapBasemap.dark => 'https://tiles.openfreemap.org/styles/dark',
         MapBasemap.city => 'https://tiles.openfreemap.org/styles/liberty',
         MapBasemap.satellite => jsonEncode({

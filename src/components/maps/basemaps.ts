@@ -1,6 +1,11 @@
 import type { StyleSpecification } from "maplibre-gl";
 
-export type BasemapId = "dark" | "voyager" | "satellite";
+export type BasemapId =
+  | "esri_gis"
+  | "esri_street"
+  | "dark"
+  | "voyager"
+  | "satellite";
 
 export interface BasemapConfig {
   id: BasemapId;
@@ -16,6 +21,73 @@ export const OPENFREEMAP_LIBERTY_STYLE =
 
 export const OPENFREEMAP_GLYPHS =
   "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+
+export const ESRI_GIS_STYLE: StyleSpecification = {
+  version: 8,
+  glyphs: OPENFREEMAP_GLYPHS,
+  sources: {
+    "esri-world-imagery": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution:
+        "Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics",
+      maxzoom: 18,
+    },
+    "esri-boundaries-places": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution: "Labels &copy; Esri Reference",
+      maxzoom: 18,
+    },
+  },
+  layers: [
+    {
+      id: "esri-world-imagery-layer",
+      type: "raster",
+      source: "esri-world-imagery",
+      minzoom: 0,
+      maxzoom: 19,
+    },
+    {
+      id: "esri-boundaries-places-layer",
+      type: "raster",
+      source: "esri-boundaries-places",
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
+};
+
+export const ESRI_STREET_STYLE: StyleSpecification = {
+  version: 8,
+  glyphs: OPENFREEMAP_GLYPHS,
+  sources: {
+    "esri-world-street": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      attribution: "Tiles &copy; Esri World Street Map",
+      maxzoom: 18,
+    },
+  },
+  layers: [
+    {
+      id: "esri-world-street-layer",
+      type: "raster",
+      source: "esri-world-street",
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
+};
 
 export const SATELLITE_RASTER_STYLE: StyleSpecification = {
   version: 8,
@@ -98,6 +170,16 @@ export const VOYAGER_FALLBACK_STYLE: StyleSpecification = {
 };
 
 export const BASEMAPS: Record<BasemapId, BasemapConfig> = {
+  esri_gis: {
+    id: "esri_gis",
+    label: "Esri GIS",
+    styleUrl: "esri_gis",
+  },
+  esri_street: {
+    id: "esri_street",
+    label: "Esri Street",
+    styleUrl: "esri_street",
+  },
   dark: {
     id: "dark",
     label: "3D Gelap",
@@ -111,13 +193,15 @@ export const BASEMAPS: Record<BasemapId, BasemapConfig> = {
   satellite: {
     id: "satellite",
     label: "Satelit 3D",
-    styleUrl: OPENFREEMAP_LIBERTY_STYLE,
+    styleUrl: "satellite",
   },
 };
 
 export function getStyleForBasemap(
   basemap: BasemapId
 ): string | StyleSpecification {
+  if (basemap === "esri_gis") return ESRI_GIS_STYLE;
+  if (basemap === "esri_street") return ESRI_STREET_STYLE;
   if (basemap === "satellite") return SATELLITE_RASTER_STYLE;
   if (basemap === "voyager") return OPENFREEMAP_LIBERTY_STYLE;
   return OPENFREEMAP_DARK_STYLE;
@@ -126,6 +210,8 @@ export function getStyleForBasemap(
 export function getFallbackStyleForBasemap(
   basemap: BasemapId
 ): StyleSpecification {
+  if (basemap === "esri_gis") return ESRI_GIS_STYLE;
+  if (basemap === "esri_street") return ESRI_STREET_STYLE;
   if (basemap === "satellite") return SATELLITE_RASTER_STYLE;
   if (basemap === "voyager") return VOYAGER_FALLBACK_STYLE;
   return DARK_FALLBACK_STYLE;

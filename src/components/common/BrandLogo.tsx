@@ -1,58 +1,55 @@
-"use client";
+import Image from "next/image";
 
 interface BrandLogoProps {
   size?: "sm" | "md" | "lg";
-  iconOnly?: boolean;
+  showSubtitle?: boolean;
+  tone?: "light" | "dark";
 }
 
 export default function BrandLogo({
   size = "md",
-  iconOnly = false,
+  showSubtitle = false,
+  tone = "dark",
 }: BrandLogoProps) {
-  const imgClass =
-    size === "lg"
-      ? "h-12 w-12"
-      : size === "sm"
-        ? "h-8 w-8"
-        : "h-9 w-9";
+  const iconSize = size === "sm" ? 30 : size === "lg" ? 46 : 36;
+  const titleSize =
+    size === "sm" ? "text-sm" : size === "lg" ? "text-lg" : "text-base";
+  const subtitleSize = size === "lg" ? "text-xs" : "text-[11px]";
 
-  const titleClass =
-    size === "lg"
-      ? "text-lg"
-      : size === "sm"
-        ? "text-sm"
-        : "text-base";
-
-  const subClass =
-    size === "lg"
-      ? "text-[11px]"
-      : size === "sm"
-        ? "text-[10px] leading-tight"
-        : "text-[10.5px] leading-snug";
+  const titleColor = tone === "light" ? "text-slate-900" : "text-white";
+  const subtitleColor = tone === "light" ? "text-slate-500" : "text-slate-400";
+  const ringBg =
+    tone === "light"
+      ? "bg-white ring-1 ring-slate-200/90 shadow-sm"
+      : "bg-slate-900/80 ring-1 ring-white/10";
 
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/images/pk3d-logo.png"
-        alt="Logo SiagaGIS PK3D DKI Jakarta"
-        className={`${imgClass} shrink-0 object-contain drop-shadow-[0_2px_8px_rgba(56,189,248,0.22)]`}
-      />
-      {!iconOnly && (
-        <>
-          <div className="hidden h-7 w-px shrink-0 bg-slate-800 sm:block" />
-          <div className="min-w-0 leading-tight">
-            <div
-              className={`${titleClass} whitespace-nowrap font-extrabold tracking-tight text-white`}
-            >
-              Siaga<span className="text-sky-400">GIS</span>
-            </div>
-            <div className={`${subClass} truncate font-medium text-slate-400`}>
-              Sistem Informasi Geografis Siaga Risiko
-            </div>
+      <div
+        className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl ${ringBg}`}
+        style={{ width: iconSize, height: iconSize }}
+      >
+        <Image
+          src="/images/logo-pk3d.png"
+          alt="Logo SiagaGIS PK3D DKI Jakarta"
+          width={iconSize}
+          height={iconSize}
+          className="h-full w-full object-contain p-0.5"
+          priority
+        />
+      </div>
+      <div className="min-w-0 leading-tight">
+        <div
+          className={`truncate font-extrabold tracking-tight ${titleColor} ${titleSize}`}
+        >
+          SiagaGIS
+        </div>
+        {showSubtitle && (
+          <div className={`truncate font-medium ${subtitleColor} ${subtitleSize}`}>
+            Sistem Informasi Geografis Siaga Risiko
           </div>
-        </>
-      )}
+        )}
+      </div>
     </div>
   );
 }

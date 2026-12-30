@@ -57,6 +57,7 @@ export default async function PetugasPage() {
     supabase
       .from("zona_risiko")
       .select("*")
+      .eq("is_published_to_petugas", true)
       .order("created_at", { ascending: false }),
     supabase
       .from("profiles")
@@ -75,6 +76,7 @@ export default async function PetugasPage() {
     supabase
       .from("kegiatan_ploting")
       .select("*")
+      .eq("is_published_to_petugas", true)
       .order("created_at", { ascending: false }),
     supabase
       .from("ploting_items")
@@ -85,6 +87,17 @@ export default async function PetugasPage() {
       .select("*")
       .order("urutan", { ascending: true }),
   ]);
+
+  const publishedKegiatanRows = (kegiatanList ?? []) as KegiatanPloting[];
+  const publishedKegiatanIds = new Set(publishedKegiatanRows.map((k) => k.id));
+  const filteredPlotingItems = ((plotingItems ?? []) as PlotingItem[]).filter(
+    (item) => publishedKegiatanIds.has(item.kegiatan_id)
+  );
+  const filteredJalurEvakuasi = (
+    (jalurEvakuasi ?? []) as JalurEvakuasi[]
+  ).filter(
+    (j) => !j.kegiatan_id || publishedKegiatanIds.has(j.kegiatan_id)
+  );
 
   const allJalurPipaGas: JalurPipaGas[] = [];
   for (let from = 0; from < 10000; from += 1000) {
@@ -118,9 +131,9 @@ export default async function PetugasPage() {
       initialRadarZones={(radarZones ?? []) as ZonaRisiko[]}
       initialPeers={initialPeers}
       initialTitikRujukan={(titikRujukan ?? []) as TitikRujukan[]}
-      initialKegiatanList={(kegiatanList ?? []) as KegiatanPloting[]}
-      initialPlotingItems={(plotingItems ?? []) as PlotingItem[]}
-      initialJalurEvakuasi={(jalurEvakuasi ?? []) as JalurEvakuasi[]}
+      initialKegiatanList={publishedKegiatanRows}
+      initialPlotingItems={filteredPlotingItems}
+      initialJalurEvakuasi={filteredJalurEvakuasi}
       initialJalurPipaGas={allJalurPipaGas}
     />
   );
