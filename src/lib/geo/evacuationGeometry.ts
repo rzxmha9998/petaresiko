@@ -14,13 +14,29 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-export function buildBlockArrowPolygon(
+interface ArrowMetrics {
+  midLat: number;
+  kx: number;
+  len: number;
+  ux: number;
+  uy: number;
+  nx: number;
+  ny: number;
+  safeScale: number;
+  shaftHalfW: number;
+  headHalfW: number;
+  headLen: number;
+  neckDist: number;
+  toLngLat: (mx: number, my: number) => [number, number];
+}
+
+function computeArrowMetrics(
   startLat: number,
   startLng: number,
   endLat: number,
   endLng: number,
   scaleFactor = 1
-): [number, number][][] {
+): ArrowMetrics | null {
   const midLat = (startLat + endLat) / 2;
   const kx = metersPerDegLng(midLat);
   const dx = (endLng - startLng) * kx;
@@ -28,16 +44,7 @@ export function buildBlockArrowPolygon(
   const len = Math.hypot(dx, dy);
 
   if (!Number.isFinite(len) || len < 5) {
-    const d = 0.0001;
-    return [
-      [
-        [startLng - d, startLat - d],
-        [startLng + d, startLat - d],
-        [startLng + d, startLat + d],
-        [startLng - d, startLat + d],
-        [startLng - d, startLat - d],
-      ],
-    ];
+    return null;
   }
 
   const ux = dx / len;
@@ -59,6 +66,46 @@ export function buildBlockArrowPolygon(
     startLng + mx / kx,
     startLat + my / METERS_PER_DEG_LAT,
   ];
+
+  return {
+    midLat,
+    kx,
+    len,
+    ux,
+    uy,
+    nx,
+    ny,
+    safeScale,
+    shaftHalfW,
+    headHalfW,
+    headLen,
+    neckDist,
+    toLngLat,
+  };
+}
+
+export function buildBlockArrowPolygon(
+  startLat: number,
+  startLng: number,
+  endLat: number,
+  endLng: number,
+  scaleFactor = 1
+): [number, number][][] {
+  const m = computeArrowMetrics(startLat, startLng, endLat, endLng, scaleFactor);
+  if (!m) {
+    const d = 0.0001;
+    return [
+      [
+        [startLng - d, startLat - d],
+        [startLng + d, startLat - d],
+        [startLng + d, startLat + d],
+        [startLng - d, startLat + d],
+        [startLng - d, startLat - d],
+      ],
+    ];
+  }
+
+  const { len, ux, uy, nx, ny, shaftHalfW, headHalfW, neckDist, toLngLat } = m;
 
   const baseLeft = toLngLat(-shaftHalfW * nx, -shaftHalfW * ny);
   const neckLeft = toLngLat(
@@ -94,73 +141,83 @@ export function buildBlockArrowPolygon(
   ];
 }
 
-export function buildArrowFlowCenterLine(
+export function buildPartialBlockArrowPolygon(
   startLat: number,
   startLng: number,
   endLat: number,
   endLng: number,
+  progress: number,
   scaleFactor = 1
-): [number, number][] {
-  const midLat = (startLat + endLat) / 2;
-  const kx = metersPerDegLng(midLat);
-  const dx = (endLng - startLng) * kx;
-  const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
-  const len = Math.hypot(dx, dy);
-
-  if (!Number.isFinite(len) || len < 5) {
-    return [
-      [startLng, startLat],
-      [endLng, endLat],
-    ];
+): [number, number][][] {
+  const p = clamp(Number.isFinite(progress) ? progress : 0, 0, 1);
+  if (p <= 0.01) return [];
+  if (p >= 0.999) {
+    return buildBlockArrowPolygon(startLat, startLng, endLat, endLng, scaleFactor);
   }
 
-  const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
-  const headLen = Math.min(
-    len * 0.55,
-    clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
+  const m = computeArrowMetrics(startLat, startLng, endLat, endLng, scaleFactor);
+  if (!m) return [];
+
+  const { len, ux, uy, nx, ny, shaftHalfW, headHalfW, neckDist, toLngLat } = m;
+  const baseLeft = toLngLat(-shaftHalfW * nx, -shaftHalfW * ny);
+  const baseRight = toLngLat(shaftHalfW * nx, shaftHalfW * ny);
+
+  const neckPhase = 0.75;
+
+  if (p <= neckPhase) {
+    const t = p / neckPhase;
+    const curDist = Math.max(0.5, t * neckDist);
+    const curLeft = toLngLat(
+      ux * curDist - shaftHalfW * nx,
+      uy * curDist - shaftHalfW * ny
+    );
+    const curRight = toLngLat(
+      ux * curDist + shaftHalfW * nx,
+      uy * curDist + shaftHalfW * ny
+    );
+    return [[baseLeft, curLeft, curRight, baseRight, baseLeft]];
+  }
+
+  const s = (p - neckPhase) / (1 - neckPhase);
+  const curDist = neckDist + s * (len - neckDist);
+  const curHeadHalfW = Math.max(0.05, headHalfW * (1 - s));
+
+  const neckLeft = toLngLat(
+    ux * neckDist - shaftHalfW * nx,
+    uy * neckDist - shaftHalfW * ny
   );
-  const neckRatio = Math.max(0.45, (len - headLen * 0.92) / len);
+  const wingLeft = toLngLat(
+    ux * neckDist - headHalfW * nx,
+    uy * neckDist - headHalfW * ny
+  );
+  const cutLeft = toLngLat(
+    ux * curDist - curHeadHalfW * nx,
+    uy * curDist - curHeadHalfW * ny
+  );
+  const cutRight = toLngLat(
+    ux * curDist + curHeadHalfW * nx,
+    uy * curDist + curHeadHalfW * ny
+  );
+  const wingRight = toLngLat(
+    ux * neckDist + headHalfW * nx,
+    uy * neckDist + headHalfW * ny
+  );
+  const neckRight = toLngLat(
+    ux * neckDist + shaftHalfW * nx,
+    uy * neckDist + shaftHalfW * ny
+  );
 
   return [
     [
-      startLng + (endLng - startLng) * 0.03,
-      startLat + (endLat - startLat) * 0.03,
-    ],
-    [
-      startLng + (endLng - startLng) * neckRatio,
-      startLat + (endLat - startLat) * neckRatio,
-    ],
-  ];
-}
-
-export function buildArrowShaftCenterLine(
-  startLat: number,
-  startLng: number,
-  endLat: number,
-  endLng: number
-): [number, number][] {
-  // End slightly before tip so centered street text stays inside the shaft body
-  const midLat = (startLat + endLat) / 2;
-  const kx = metersPerDegLng(midLat);
-  const dx = (endLng - startLng) * kx;
-  const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
-  const len = Math.hypot(dx, dy);
-
-  if (!Number.isFinite(len) || len < 5) {
-    return [
-      [startLng, startLat],
-      [endLng, endLat],
-    ];
-  }
-
-  const headLen = clamp(len * 0.28, 22, 56);
-  const ratio = Math.max(0.55, (len - headLen * 0.85) / len);
-
-  return [
-    [startLng, startLat],
-    [
-      startLng + (endLng - startLng) * ratio,
-      startLat + (endLat - startLat) * ratio,
+      baseLeft,
+      neckLeft,
+      wingLeft,
+      cutLeft,
+      cutRight,
+      wingRight,
+      neckRight,
+      baseRight,
+      baseLeft,
     ],
   ];
 }
@@ -172,27 +229,53 @@ export function getArrowShaftMidpointLngLat(
   endLng: number,
   scaleFactor = 1
 ): [number, number] {
-  const midLat = (startLat + endLat) / 2;
-  const kx = metersPerDegLng(midLat);
-  const dx = (endLng - startLng) * kx;
-  const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
-  const len = Math.hypot(dx, dy);
-
-  if (!Number.isFinite(len) || len < 5) {
-    return [(startLng + endLng) / 2, (startLat + endLat) / 2];
+  const m = computeArrowMetrics(startLat, startLng, endLat, endLng, scaleFactor);
+  if (!m) {
+    return [
+      startLng + (endLng - startLng) * 0.4,
+      startLat + (endLat - startLat) * 0.4,
+    ];
   }
-
-  const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
-  const headLen = Math.min(
-    len * 0.55,
-    clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
-  );
-  const neckDist = Math.max(8, len - headLen);
-  const shaftCenterFraction = Math.max(0.25, (neckDist * 0.5) / len);
+  const { len, neckDist } = m;
+  const rawFraction = (neckDist * 0.5) / len;
+  const shaftCenterFraction = clamp(rawFraction, 0.25, 0.42);
   return [
     startLng + (endLng - startLng) * shaftCenterFraction,
     startLat + (endLat - startLat) * shaftCenterFraction,
   ];
+}
+
+export function computeArrowAutoFitTextScale(
+  startLat: number,
+  startLng: number,
+  endLat: number,
+  endLng: number,
+  text: string,
+  scaleFactor = 1
+): number {
+  const m = computeArrowMetrics(startLat, startLng, endLat, endLng, scaleFactor);
+  const baseFontZ17 = 13;
+  if (!m) return 1;
+
+  const { midLat, shaftHalfW, neckDist, safeScale } = m;
+  const cosLat = Math.max(0.2, Math.cos((midLat * Math.PI) / 180));
+  // MapLibre 512px tile size at zoom 17
+  const pxPerMeterAtZ17 = (512 * Math.pow(2, 17)) / (40075016.686 * cosLat);
+
+  const availLengthPx = neckDist * 0.76 * pxPerMeterAtZ17;
+  const availHeightPx = 2 * shaftHalfW * 0.6 * pxPerMeterAtZ17;
+
+  const charCount = Math.max(4, text.trim().length);
+  const baseTextWidthPx = charCount * baseFontZ17 * 0.66;
+  const baseTextHeightPx = baseFontZ17 * 1.15;
+
+  const fitByLength = availLengthPx / baseTextWidthPx;
+  const fitByHeight = availHeightPx / baseTextHeightPx;
+  const maxDesired = clamp(safeScale * 1.05, 0.4, 2.0);
+
+  return Number(
+    clamp(Math.min(maxDesired, fitByLength, fitByHeight), 0.32, 2.0).toFixed(3)
+  );
 }
 
 export function getArrowAnchorLngLat(

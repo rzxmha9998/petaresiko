@@ -92,9 +92,9 @@ function sanitizeHexColor(raw?: string | null, fallback = "#0284C7"): string {
 }
 
 export function computePlotingZoomScale(zoom: number): number {
-  const baseZoom = 17;
+  const baseZoom = 17.8;
   const raw = Math.pow(2, zoom - baseZoom);
-  return Math.max(0.15, Math.min(2.5, raw));
+  return Math.max(0.1, Math.min(2.5, raw));
 }
 
 export function computeEffectivePlotingScale(
@@ -110,7 +110,7 @@ export function computeEffectivePlotingScale(
   const safeGlobal = Number.isFinite(globalScale)
     ? Math.max(0.4, Math.min(2.5, globalScale))
     : 1;
-  return Number(Math.max(0.12, Math.min(4.0, zoomScale * safeItem * safeGlobal)).toFixed(4));
+  return Number(Math.max(0.08, Math.min(4.0, zoomScale * safeItem * safeGlobal)).toFixed(4));
 }
 
 export function applyPlotingMarkerScale(
@@ -125,7 +125,7 @@ export function applyPlotingMarkerScale(
 
 export function buildPlotingMarkerHtml(
   item: PlotingItem,
-  options?: { isMoving?: boolean; scale?: number }
+  options?: { isMoving?: boolean; canDrag?: boolean; scale?: number }
 ): string {
   const safeName = escapeHtml(item.nama);
   const meta = getPlotingAssetMeta(item.tipe);
@@ -135,16 +135,17 @@ export function buildPlotingMarkerHtml(
     typeof options?.scale === "number" && Number.isFinite(options.scale)
       ? options.scale
       : 1;
+  const cursorStyle = options?.canDrag ? "grab" : "pointer";
   const movingRing = options?.isMoving
-    ? "outline:2px dashed #38bdf8;outline-offset:4px;border-radius:10px;"
+    ? "outline:2px dashed #38bdf8;outline-offset:3px;border-radius:8px;"
     : "";
 
   let innerHtml = "";
 
   if (item.tipe === "label_lokasi") {
     innerHtml = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transform:rotate(${rotation}deg);transform-origin:center center;${movingRing}">
-        <div style="background:${badgeColor};color:#ffffff;font-size:11px;font-weight:900;letter-spacing:0.4px;text-transform:uppercase;padding:3px 9px;border-radius:6px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.45);white-space:nowrap;">
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:${cursorStyle};transform:rotate(${rotation}deg);transform-origin:center center;${movingRing}">
+        <div style="max-width:115px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:${badgeColor};color:#ffffff;font-size:9.5px;font-weight:900;line-height:1.15;letter-spacing:0.3px;text-transform:uppercase;padding:2px 6px;border-radius:5px;border:1.5px solid #ffffff;box-shadow:0 2px 5px rgba(0,0,0,0.45);">
           ${safeName}
         </div>
       </div>
@@ -152,16 +153,16 @@ export function buildPlotingMarkerHtml(
   } else if (item.tipe === "stage") {
     const rot = rotation !== 0 ? rotation : -6;
     innerHtml = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transform:rotate(${rot}deg);transform-origin:center center;${movingRing}">
-        <div style="background:#ffffff;color:${badgeColor};font-size:12px;font-weight:900;letter-spacing:0.9px;text-transform:uppercase;padding:4px 12px;border-radius:5px;border:2.5px solid ${badgeColor};box-shadow:0 2px 8px rgba(0,0,0,0.45);white-space:nowrap;">
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:${cursorStyle};transform:rotate(${rot}deg);transform-origin:center center;${movingRing}">
+        <div style="max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#ffffff;color:${badgeColor};font-size:10px;font-weight:900;line-height:1.15;letter-spacing:0.7px;text-transform:uppercase;padding:2.5px 8px;border-radius:4px;border:2px solid ${badgeColor};box-shadow:0 2px 6px rgba(0,0,0,0.45);">
           ${safeName}
         </div>
       </div>
     `;
   } else if (item.tipe === "vip") {
     innerHtml = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;transform:rotate(${rotation}deg);transform-origin:center center;${movingRing}">
-        <div style="background:#fef08a;color:#713f12;font-size:11.5px;font-weight:900;letter-spacing:0.7px;text-transform:uppercase;padding:4px 11px;border-radius:6px;border:2px solid ${badgeColor};box-shadow:0 2px 8px rgba(0,0,0,0.45);white-space:nowrap;">
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:${cursorStyle};transform:rotate(${rotation}deg);transform-origin:center center;${movingRing}">
+        <div style="max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fef08a;color:#713f12;font-size:10px;font-weight:900;line-height:1.15;letter-spacing:0.5px;text-transform:uppercase;padding:2.5px 8px;border-radius:5px;border:1.5px solid ${badgeColor};box-shadow:0 2px 6px rgba(0,0,0,0.45);">
           ${safeName}
         </div>
       </div>
@@ -170,22 +171,22 @@ export function buildPlotingMarkerHtml(
     // Tenda Medis, Ambulans PK3D, Ambulans Dinkes (fixed dimensions prevent center drift during async image load)
     const isTent = item.tipe === "tenda";
     const imgWidth = isTent
-      ? "44px"
+      ? "40px"
       : item.tipe === "ambulans_pk3d"
-        ? "56px"
-        : "52px";
-    const imgHeight = isTent ? "44px" : item.tipe === "ambulans_pk3d" ? "34px" : "32px";
+        ? "50px"
+        : "46px";
+    const imgHeight = isTent ? "40px" : item.tipe === "ambulans_pk3d" ? "30px" : "28px";
 
     innerHtml = `
-      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;${movingRing}">
+      <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:${cursorStyle};${movingRing}">
         <div style="transform:rotate(${rotation}deg);transform-origin:center center;display:flex;align-items:center;justify-content:center;">
           <img
             src="${meta.iconSrc}"
             alt="${escapeHtml(meta.label)}"
-            style="width:${imgWidth};height:${imgHeight};object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.75)) drop-shadow(0 0 2px rgba(255,255,255,0.25));display:block;"
+            style="width:${imgWidth};height:${imgHeight};object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.75)) drop-shadow(0 0 1.5px rgba(255,255,255,0.25));display:block;"
           />
         </div>
-        <div style="margin-top:2px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeColor};color:#ffffff;font-size:10px;font-weight:800;line-height:1.25;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);">
+        <div style="margin-top:2px;max-width:112px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeColor};color:#ffffff;font-size:9.5px;font-weight:800;line-height:1.15;text-transform:uppercase;padding:2px 6px;border-radius:4px;border:1.5px solid #ffffff;box-shadow:0 2px 5px rgba(0,0,0,0.48);">
           ${safeName}
         </div>
       </div>
@@ -197,7 +198,7 @@ export function buildPlotingMarkerHtml(
 
 export function createPlotingMarkerElement(
   item: PlotingItem,
-  options?: { isMoving?: boolean; scale?: number }
+  options?: { isMoving?: boolean; canDrag?: boolean; scale?: number }
 ): HTMLDivElement {
   const el = document.createElement("div");
   el.style.display = "flex";

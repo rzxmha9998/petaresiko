@@ -5,8 +5,9 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import {
-  buildArrowFlowCenterLine,
   buildBlockArrowPolygon,
+  buildPartialBlockArrowPolygon,
+  computeArrowAutoFitTextScale,
   computeArrowTextRotateDeg,
   getArrowAnchorLngLat,
   getArrowShaftMidpointLngLat,
@@ -719,33 +720,33 @@ export default function AdminRiskMap({
         });
       }
 
-      // Jalur Evakuasi (Panah Balok Merah Besar + Teks Nama Jalan Putih Bold)
-      if (!map.getSource("jalur-evakuasi-poly-source")) {
-        map.addSource("jalur-evakuasi-poly-source", {
+      // Jalur Evakuasi (2 Lapis Poligon Vektor Mengisi Mulus + Label Pas di Batang Panah)
+      if (!map.getSource("evac-arrow-base-source")) {
+        map.addSource("evac-arrow-base-source", {
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
         });
         map.addLayer({
-          id: "jalur-evakuasi-casing",
-          type: "line",
-          source: "jalur-evakuasi-poly-source",
+          id: "evac-arrow-base",
+          type: "fill",
+          source: "evac-arrow-base-source",
           paint: {
-            "line-color": "#ffffff",
-            "line-width": 1.6,
-            "line-opacity": 0.72,
+            "fill-color": "#991B1B",
+            "fill-opacity": 0.45,
           },
         });
         map.addLayer({
-          id: "jalur-evakuasi-fill",
-          type: "fill",
-          source: "jalur-evakuasi-poly-source",
+          id: "evac-arrow-base-outline",
+          type: "line",
+          source: "evac-arrow-base-source",
           paint: {
-            "fill-color": ["coalesce", ["get", "_warna"], "#E11D48"],
-            "fill-opacity": 0.94,
+            "line-color": "#FCA5A5",
+            "line-width": 1.4,
+            "line-opacity": 0.78,
           },
         });
 
-        map.on("click", "jalur-evakuasi-fill", (e) => {
+        map.on("click", "evac-arrow-base", (e) => {
           if (
             isPickingRadarRef.current ||
             isPlottingRujukanRef.current ||
@@ -859,7 +860,7 @@ export default function AdminRiskMap({
           });
         });
 
-        map.on("mouseenter", "jalur-evakuasi-fill", () => {
+        map.on("mouseenter", "evac-arrow-base", () => {
           if (
             !isPickingRadarRef.current &&
             !isPlottingRujukanRef.current &&
@@ -869,7 +870,7 @@ export default function AdminRiskMap({
             map.getCanvas().style.cursor = "pointer";
           }
         });
-        map.on("mouseleave", "jalur-evakuasi-fill", () => {
+        map.on("mouseleave", "evac-arrow-base", () => {
           if (
             !isPickingRadarRef.current &&
             !isPlottingRujukanRef.current &&
@@ -881,48 +882,31 @@ export default function AdminRiskMap({
         });
       }
 
-      if (!map.getSource("jalur-evakuasi-flow-source")) {
-        map.addSource("jalur-evakuasi-flow-source", {
+      if (!map.getSource("evac-arrow-fill-anim-source")) {
+        map.addSource("evac-arrow-fill-anim-source", {
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
         });
         map.addLayer({
-          id: "jalur-evakuasi-flow",
-          type: "line",
-          source: "jalur-evakuasi-flow-source",
-          layout: {
-            "line-cap": "butt",
-            "line-join": "round",
-          },
+          id: "evac-arrow-fill-anim",
+          type: "fill",
+          source: "evac-arrow-fill-anim-source",
           paint: {
-            "line-color": "rgba(255, 255, 255, 0.55)",
-            "line-width": [
-              "interpolate",
-              ["exponential", 2],
-              ["zoom"],
-              13,
-              ["*", 1, ["coalesce", ["get", "_flowScale"], 1]],
-              15,
-              ["*", 4, ["coalesce", ["get", "_flowScale"], 1]],
-              17,
-              ["*", 14, ["coalesce", ["get", "_flowScale"], 1]],
-              19,
-              ["*", 56, ["coalesce", ["get", "_flowScale"], 1]],
-            ],
-            "line-dasharray": [0.01, 4, 3],
+            "fill-color": "#EF4444",
+            "fill-opacity": 0.92,
           },
         });
       }
 
-      if (!map.getSource("jalur-evakuasi-label-source")) {
-        map.addSource("jalur-evakuasi-label-source", {
+      if (!map.getSource("evac-line-labels-source")) {
+        map.addSource("evac-line-labels-source", {
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
         });
         map.addLayer({
-          id: "jalur-evakuasi-label",
+          id: "evac-line-labels",
           type: "symbol",
-          source: "jalur-evakuasi-label-source",
+          source: "evac-line-labels-source",
           layout: {
             "symbol-placement": "point",
             "text-field": ["get", "nama_jalur"],
@@ -932,19 +916,19 @@ export default function AdminRiskMap({
               ["exponential", 2],
               ["zoom"],
               13,
-              ["*", 2, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 0.8125, ["coalesce", ["get", "_textScale"], 1]],
               15,
-              ["*", 8, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 3.25, ["coalesce", ["get", "_textScale"], 1]],
               17,
-              ["*", 32, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 13, ["coalesce", ["get", "_textScale"], 1]],
               19,
-              ["*", 128, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 52, ["coalesce", ["get", "_textScale"], 1]],
             ],
             "text-rotate": ["coalesce", ["get", "_textRotate"], 0],
             "text-anchor": "center",
             "text-justify": "center",
-            "text-max-width": 24,
-            "text-letter-spacing": 0.04,
+            "text-max-width": 40,
+            "text-letter-spacing": 0.03,
             "text-rotation-alignment": "map",
             "text-pitch-alignment": "map",
             "text-allow-overlap": true,
@@ -953,8 +937,8 @@ export default function AdminRiskMap({
           },
           paint: {
             "text-color": "#ffffff",
-            "text-halo-color": "#881337",
-            "text-halo-width": 1.8,
+            "text-halo-color": "rgba(127, 29, 29, 0.9)",
+            "text-halo-width": 1.2,
           },
         });
       }
@@ -1745,15 +1729,21 @@ export default function AdminRiskMap({
     }
 
     const currentZoom = map.getZoom();
+    const canQuickDragPloting =
+      !isPickingRadar &&
+      !isPlottingRujukan &&
+      !isPlottingKegiatanItem &&
+      !isPickingEvacuation;
 
     for (const item of plotingItems) {
       const isMoving = movingPlotingItemId === item.id;
+      const shouldBeDraggable = isMoving || canQuickDragPloting;
       const effectiveScale = computeEffectivePlotingScale(
         currentZoom,
         item.scale,
         globalPlotingScale
       );
-      const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${isMoving ? 1 : 0}`;
+      const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${isMoving ? 1 : 0}|${shouldBeDraggable ? 1 : 0}`;
       const meta = getPlotingAssetMeta(item.tipe);
 
       const buildPopupContent = (currentItem: PlotingItem) => {
@@ -1845,6 +1835,7 @@ export default function AdminRiskMap({
       if (!existing) {
         const el = createPlotingMarkerElement(item, {
           isMoving,
+          canDrag: shouldBeDraggable,
           scale: effectiveScale,
         });
         const popup = new maplibregl.Popup({ offset: 18 });
@@ -1853,11 +1844,15 @@ export default function AdminRiskMap({
         const marker = new maplibregl.Marker({
           element: el,
           anchor: "center",
-          draggable: isMoving,
+          draggable: shouldBeDraggable,
         })
           .setLngLat([item.lng, item.lat])
           .setPopup(popup)
           .addTo(map);
+
+        marker.on("dragstart", () => {
+          marker.getPopup()?.remove();
+        });
 
         marker.on("dragend", () => {
           const ll = marker.getLngLat();
@@ -1872,11 +1867,11 @@ export default function AdminRiskMap({
       } else {
         existing.item = item;
         existing.marker.setLngLat([item.lng, item.lat]);
-        existing.marker.setDraggable(isMoving);
+        existing.marker.setDraggable(shouldBeDraggable);
         if (existing.lastSig !== sig) {
           existing.marker.getElement().innerHTML = buildPlotingMarkerHtml(
             item,
-            { isMoving, scale: effectiveScale }
+            { isMoving, canDrag: shouldBeDraggable, scale: effectiveScale }
           );
           existing.lastSig = sig;
         } else {
@@ -1888,32 +1883,41 @@ export default function AdminRiskMap({
         }
       }
     }
-  }, [plotingItems, showPlotingLayer, movingPlotingItemId, globalPlotingScale]);
+  }, [
+    plotingItems,
+    showPlotingLayer,
+    movingPlotingItemId,
+    globalPlotingScale,
+    isPickingRadar,
+    isPlottingRujukan,
+    isPlottingKegiatanItem,
+    isPickingEvacuation,
+  ]);
 
-  // Sync Jalur Evakuasi Block Arrows + Flow Line + Street Labels
+  // Sync Jalur Evakuasi Base Vector Arrows + Auto-Fit Shaft Labels
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
-    const polySrc = map.getSource("jalur-evakuasi-poly-source") as
+    const baseSrc = map.getSource("evac-arrow-base-source") as
       | maplibregl.GeoJSONSource
       | undefined;
-    const flowSrc = map.getSource("jalur-evakuasi-flow-source") as
+    const animSrc = map.getSource("evac-arrow-fill-anim-source") as
       | maplibregl.GeoJSONSource
       | undefined;
-    const labelSrc = map.getSource("jalur-evakuasi-label-source") as
+    const labelSrc = map.getSource("evac-line-labels-source") as
       | maplibregl.GeoJSONSource
       | undefined;
 
     if (!showEvacuationLayer) {
-      polySrc?.setData({ type: "FeatureCollection", features: [] });
-      flowSrc?.setData({ type: "FeatureCollection", features: [] });
+      baseSrc?.setData({ type: "FeatureCollection", features: [] });
+      animSrc?.setData({ type: "FeatureCollection", features: [] });
       labelSrc?.setData({ type: "FeatureCollection", features: [] });
       return;
     }
 
-    if (polySrc) {
-      polySrc.setData({
+    if (baseSrc) {
+      baseSrc.setData({
         type: "FeatureCollection",
         features: jalurEvakuasiList.map((j) => {
           const itemScale =
@@ -1936,37 +1940,7 @@ export default function AdminRiskMap({
             properties: {
               id: j.id,
               nama_jalur: j.nama_jalur,
-              _warna: j.warna || "#E11D48",
-            },
-          };
-        }),
-      });
-    }
-
-    if (flowSrc) {
-      flowSrc.setData({
-        type: "FeatureCollection",
-        features: jalurEvakuasiList.map((j) => {
-          const itemScale =
-            typeof j.scale === "number" && Number.isFinite(j.scale)
-              ? Math.max(0.4, Math.min(2.5, j.scale))
-              : 1;
-          const totalScale = itemScale * globalEvacScale;
-          return {
-            type: "Feature",
-            geometry: {
-              type: "LineString",
-              coordinates: buildArrowFlowCenterLine(
-                j.start_lat,
-                j.start_lng,
-                j.end_lat,
-                j.end_lng,
-                totalScale
-              ),
-            },
-            properties: {
-              id: j.id,
-              _flowScale: Math.max(0.45, Math.min(2.2, totalScale)),
+              _warna: j.warna || "#991B1B",
             },
           };
         }),
@@ -1982,7 +1956,15 @@ export default function AdminRiskMap({
               ? Math.max(0.4, Math.min(2.5, j.scale))
               : 1;
           const totalScale = itemScale * globalEvacScale;
-          const textScale = Math.max(0.45, Math.min(2.2, totalScale));
+          const upperName = j.nama_jalur.toUpperCase();
+          const autoTextScale = computeArrowAutoFitTextScale(
+            j.start_lat,
+            j.start_lng,
+            j.end_lat,
+            j.end_lng,
+            upperName,
+            totalScale
+          );
           return {
             type: "Feature",
             geometry: {
@@ -1997,69 +1979,175 @@ export default function AdminRiskMap({
             },
             properties: {
               id: j.id,
-              nama_jalur: j.nama_jalur.toUpperCase(),
+              nama_jalur: upperName,
               _textRotate: computeArrowTextRotateDeg(
                 j.start_lat,
                 j.start_lng,
                 j.end_lat,
                 j.end_lng
               ),
-              _textScale: textScale,
+              _textScale: autoTextScale,
             },
           };
         }),
       });
     }
-  }, [jalurEvakuasiList, showEvacuationLayer, styleRevision, globalEvacScale]);
 
-  // Animate Evacuation Arrow Flow Direction (~30fps, paused during PNG screenshot mode)
+    if (evacuationCardMode && animSrc) {
+      animSrc.setData({
+        type: "FeatureCollection",
+        features: jalurEvakuasiList.map((j) => {
+          const itemScale =
+            typeof j.scale === "number" && Number.isFinite(j.scale)
+              ? Math.max(0.4, Math.min(2.5, j.scale))
+              : 1;
+          const totalScale = itemScale * globalEvacScale;
+          return {
+            type: "Feature",
+            geometry: {
+              type: "Polygon",
+              coordinates: buildBlockArrowPolygon(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng,
+                totalScale
+              ),
+            },
+            properties: {
+              id: j.id,
+            },
+          };
+        }),
+      });
+    }
+  }, [
+    jalurEvakuasiList,
+    showEvacuationLayer,
+    evacuationCardMode,
+    styleRevision,
+    globalEvacScale,
+  ]);
+
+  // Animate Vector Fill From Base to Tip (~45fps easeInOutCubic 2.2s fill + 0.4s hold + 0.4s fade; locked 100% in card/export mode)
   useEffect(() => {
     const map = mapRef.current;
-    if (
-      !map ||
-      !styleReadyRef.current ||
-      !showEvacuationLayer ||
-      evacuationCardMode ||
-      jalurEvakuasiList.length === 0
-    ) {
+    if (!map || !styleReadyRef.current || !showEvacuationLayer) {
       return;
     }
 
-    const dashArraySequence: number[][] = [
-      [0.01, 4, 3],
-      [0.5, 4, 2.5],
-      [1, 4, 2],
-      [1.5, 4, 1.5],
-      [2, 4, 1],
-      [2.5, 4, 0.5],
-      [3, 4, 0.01],
-      [0.01, 0.5, 3, 3.5],
-      [0.01, 1, 3, 3],
-      [0.01, 1.5, 3, 2.5],
-      [0.01, 2, 3, 2],
-      [0.01, 2.5, 3, 1.5],
-      [0.01, 3, 3, 1],
-      [0.01, 3.5, 3, 0.5],
-    ];
+    const animSrc = map.getSource("evac-arrow-fill-anim-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!animSrc) return;
 
-    let step = 0;
-    let lastTick = 0;
+    if (jalurEvakuasiList.length === 0) {
+      animSrc.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    if (evacuationCardMode) {
+      try {
+        if (map.getLayer("evac-arrow-fill-anim")) {
+          map.setPaintProperty("evac-arrow-fill-anim", "fill-opacity", 0.94);
+        }
+      } catch {
+        // Ignore transient style state
+      }
+      return;
+    }
+
+    const prepared = jalurEvakuasiList.map((j) => {
+      const itemScale =
+        typeof j.scale === "number" && Number.isFinite(j.scale)
+          ? Math.max(0.4, Math.min(2.5, j.scale))
+          : 1;
+      return {
+        j,
+        totalScale: itemScale * globalEvacScale,
+      };
+    });
+
+    const FILL_MS = 2200;
+    const HOLD_MS = 400;
+    const FADE_MS = 400;
+    const CYCLE_MS = FILL_MS + HOLD_MS + FADE_MS;
+
+    let startTs: number | null = null;
+    let lastFrameTs = 0;
+    let lastProgress = -1;
+    let lastOpacity = -1;
     let rafId = 0;
 
+    const easeInOutCubic = (x: number) =>
+      x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
     const animate = (ts: number) => {
-      if (ts - lastTick >= 34) {
-        lastTick = ts;
-        step = (step + 1) % dashArraySequence.length;
-        try {
-          if (map.getLayer("jalur-evakuasi-flow")) {
-            map.setPaintProperty(
-              "jalur-evakuasi-flow",
-              "line-dasharray",
-              dashArraySequence[step]
+      if (startTs === null) startTs = ts;
+      if (ts - lastFrameTs >= 22) {
+        lastFrameTs = ts;
+        const cyclePos = (ts - startTs) % CYCLE_MS;
+
+        let progress = 1;
+        let targetOpacity = 0.92;
+
+        if (cyclePos < FILL_MS) {
+          progress = easeInOutCubic(cyclePos / FILL_MS);
+          targetOpacity = 0.92;
+        } else if (cyclePos < FILL_MS + HOLD_MS) {
+          progress = 1;
+          targetOpacity = 0.92;
+        } else {
+          const fadeT = (cyclePos - FILL_MS - HOLD_MS) / FADE_MS;
+          progress = 1;
+          targetOpacity = Math.max(0, Number((0.92 * (1 - fadeT)).toFixed(3)));
+        }
+
+        const needGeometryUpdate =
+          !(lastProgress >= 0.999 && progress >= 0.999) ||
+          Math.abs(progress - lastProgress) > 0.002;
+
+        if (needGeometryUpdate) {
+          lastProgress = progress;
+          const features = prepared.flatMap(({ j, totalScale }) => {
+            const rings = buildPartialBlockArrowPolygon(
+              j.start_lat,
+              j.start_lng,
+              j.end_lat,
+              j.end_lng,
+              progress,
+              totalScale
             );
+            if (rings.length === 0) return [];
+            return [
+              {
+                type: "Feature" as const,
+                geometry: {
+                  type: "Polygon" as const,
+                  coordinates: rings,
+                },
+                properties: {
+                  id: j.id,
+                },
+              },
+            ];
+          });
+          animSrc.setData({ type: "FeatureCollection", features });
+        }
+
+        if (Math.abs(targetOpacity - lastOpacity) > 0.004) {
+          lastOpacity = targetOpacity;
+          try {
+            if (map.getLayer("evac-arrow-fill-anim")) {
+              map.setPaintProperty(
+                "evac-arrow-fill-anim",
+                "fill-opacity",
+                targetOpacity
+              );
+            }
+          } catch {
+            // Ignore transient style reload states
           }
-        } catch {
-          // Ignore transient style reload states
         }
       }
       rafId = requestAnimationFrame(animate);
@@ -2069,12 +2157,8 @@ export default function AdminRiskMap({
     return () => {
       cancelAnimationFrame(rafId);
       try {
-        if (map.getLayer("jalur-evakuasi-flow")) {
-          map.setPaintProperty("jalur-evakuasi-flow", "line-dasharray", [
-            0.01,
-            4,
-            3,
-          ]);
+        if (map.getLayer("evac-arrow-fill-anim")) {
+          map.setPaintProperty("evac-arrow-fill-anim", "fill-opacity", 0.92);
         }
       } catch {
         // Map already removed or style changing
@@ -2083,7 +2167,8 @@ export default function AdminRiskMap({
   }, [
     showEvacuationLayer,
     evacuationCardMode,
-    jalurEvakuasiList.length,
+    jalurEvakuasiList,
+    globalEvacScale,
     styleRevision,
   ]);
 
