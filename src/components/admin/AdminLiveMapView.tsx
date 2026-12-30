@@ -55,17 +55,14 @@ import {
   getPlotingAssetMeta,
 } from "@/components/maps/plotingMarker";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
-import {
-  formatDistanceKm,
-  getNearestHospitals,
-  haversineDistanceMeters,
-} from "@/lib/geo/nearestHospital";
+import { normalizeManualRsList } from "@/lib/geo/evacuationGeometry";
+import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import {
   buildGoogleMapsDirectionsUrl,
-  fetchRoadRoute,
   findBestRoadRoute,
 } from "@/lib/geo/osrmRoute";
 import type {
+  EvacuationHospitalManualItem,
   JalurEvakuasi,
   KegiatanPloting,
   LokasiPetugas,
@@ -203,6 +200,7 @@ export default function AdminLiveMapView() {
     warna: string;
     catatan: string;
     scale: number;
+    rs_terdekat: EvacuationHospitalManualItem[];
   }>({
     kegiatan_id: "",
     nama_jalur: "",
@@ -215,7 +213,10 @@ export default function AdminLiveMapView() {
     warna: "#E11D48",
     catatan: "",
     scale: 1.0,
+    rs_terdekat: [],
   });
+  const [manualRsNama, setManualRsNama] = useState("");
+  const [manualRsJarak, setManualRsJarak] = useState("");
   const [arrowScreenPoints, setArrowScreenPoints] = useState<
     Record<string, { x: number; y: number }>
   >({});
@@ -958,7 +959,10 @@ export default function AdminLiveMapView() {
         warna: "#E11D48",
         catatan: "",
         scale: 1.0,
+        rs_terdekat: [],
       });
+      setManualRsNama("");
+      setManualRsJarak("");
       setIsPickingEvacuation(null);
       setDraftEvacStart(null);
       setEvacModalOpen(true);
@@ -983,8 +987,42 @@ export default function AdminLiveMapView() {
         typeof jalur.scale === "number" && Number.isFinite(jalur.scale)
           ? jalur.scale
           : 1.0,
+      rs_terdekat: normalizeManualRsList(jalur.rs_terdekat),
     });
+    setManualRsNama("");
+    setManualRsJarak("");
     setEvacModalOpen(true);
+  };
+
+  const handleAddManualRs = () => {
+    const nama = manualRsNama.trim();
+    const jarak = manualRsJarak.trim();
+    if (!nama) return;
+    setEvacForm((p) => ({
+      ...p,
+      rs_terdekat: [...p.rs_terdekat, { nama, jarak }],
+    }));
+    setManualRsNama("");
+    setManualRsJarak("");
+  };
+
+  const handleMoveManualRs = (index: number, direction: -1 | 1) => {
+    setEvacForm((p) => {
+      const target = index + direction;
+      if (target < 0 || target >= p.rs_terdekat.length) return p;
+      const next = [...p.rs_terdekat];
+      const temp = next[index];
+      next[index] = next[target];
+      next[target] = temp;
+      return { ...p, rs_terdekat: next };
+    });
+  };
+
+  const handleRemoveManualRs = (index: number) => {
+    setEvacForm((p) => ({
+      ...p,
+      rs_terdekat: p.rs_terdekat.filter((_, i) => i !== index),
+    }));
   };
 
   const handleReverseJalurEvakuasi = async (jalur: JalurEvakuasi) => {
@@ -1034,6 +1072,13 @@ export default function AdminLiveMapView() {
     setSavingEvac(true);
     setEvacError(null);
     try {
+      const pendingNama = manualRsNama.trim();
+      const finalRsList = pendingNama
+        ? [
+            ...evacForm.rs_terdekat,
+            { nama: pendingNama, jarak: manualRsJarak.trim() },
+          ]
+        : evacForm.rs_terdekat;
       const payload = {
         kegiatan_id: evacForm.kegiatan_id || null,
         nama_jalur: evacForm.nama_jalur.trim().toUpperCase(),
@@ -1046,12 +1091,15 @@ export default function AdminLiveMapView() {
         warna: evacForm.warna || "#E11D48",
         catatan: evacForm.catatan.trim() || null,
         scale: evacForm.scale,
+        rs_terdekat: finalRsList,
       };
       if (editingJalur) {
         await updateJalurEvakuasi(editingJalur.id, payload);
       } else {
         await createJalurEvakuasi(payload);
       }
+      setManualRsNama("");
+      setManualRsJarak("");
       setShowEvacuationLayer(true);
       setEvacModalOpen(false);
     } catch (err) {
@@ -1060,60 +1108,6 @@ export default function AdminLiveMapView() {
       );
     } finally {
       setSavingEvac(false);
-    }
-  };
-
-  const handleSelectHospitalFromEvacCard = async (
-    jalur: JalurEvakuasi,
-    hospital: TitikRujukan
-  ) => {
-    if (hospital.kategori === "rs_pemerintah") {
-      setShowGovHospitalLayer(true);
-    } else if (hospital.kategori === "rs_swasta") {
-      setShowPrivateHospitalLayer(true);
-    }
-    setRouteErrorMsg(null);
-    setLoadingRouteMsg(
-      `Menghitung rute dari ${jalur.nama_jalur} ke ${hospital.nama}...`
-    );
-    try {
-      const from = { lat: jalur.end_lat, lng: jalur.end_lng };
-      const to = { lat: hospital.lat, lng: hospital.lng };
-      const route = await fetchRoadRoute(from, to);
-      const distFallback = haversineDistanceMeters(
-        from.lat,
-        from.lng,
-        to.lat,
-        to.lng
-      );
-      setActiveHospitalRoute({
-        officerId: jalur.id,
-        officerName: jalur.nama_jalur,
-        fromLat: from.lat,
-        fromLng: from.lng,
-        kategori:
-          hospital.kategori === "rs_pemerintah" ? "rs_pemerintah" : "rs_swasta",
-        hospital,
-        coordinates: route
-          ? route.coordinates
-          : [
-              [from.lng, from.lat],
-              [to.lng, to.lat],
-            ],
-        distanceMeters: route ? route.distanceMeters : distFallback,
-        durationSeconds: route
-          ? route.durationSeconds
-          : Math.max(60, Math.round((distFallback / 1000 / 30) * 3600)),
-        trafficDelaySeconds: route?.trafficDelaySeconds,
-        provider: route?.provider ?? "fallback",
-        fallback: route ? route.fallback : true,
-      });
-    } catch (err) {
-      setRouteErrorMsg(
-        err instanceof Error ? err.message : "Gagal menghitung rute ke RS."
-      );
-    } finally {
-      setLoadingRouteMsg(null);
     }
   };
 
@@ -1221,9 +1215,6 @@ export default function AdminLiveMapView() {
           void handleResizeJalurEvakuasi(jalur, delta)
         }
         onArrowScreenPointsChange={setArrowScreenPoints}
-        onSelectHospitalFromArrow={(jalur, hospital) =>
-          void handleSelectHospitalFromEvacCard(jalur, hospital)
-        }
         onEditRujukan={handleEditRujukan}
         onDeleteRujukan={(item) => void handleDeleteRujukan(item)}
         onRequestHospitalRoute={(oId, kat) =>
@@ -1240,7 +1231,6 @@ export default function AdminLiveMapView() {
               : "JALUR EVAKUASI"
           }
           jalurList={activeJalurEvakuasi}
-          titikRujukan={titikRujukan}
           arrowScreenPoints={arrowScreenPoints}
           containerRef={exportRootRef}
           exporting={exportingPng}
@@ -1248,9 +1238,6 @@ export default function AdminLiveMapView() {
           onClearExportError={() => setExportError(null)}
           onExportPng={() => void handleExportEvacuationPng()}
           onExit={() => setEvacuationCardMode(false)}
-          onSelectHospital={(jalur, hospital) =>
-            void handleSelectHospitalFromEvacCard(jalur, hospital)
-          }
         />
       )}
 
@@ -3463,8 +3450,8 @@ export default function AdminLiveMapView() {
             ? `Edit Panah: ${editingJalur.nama_jalur}`
             : "Simpan Panah Jalur Evakuasi"
         }
-        subtitle="Nama jalan tampil putih tebal di dalam badan panah merah. RS terdekat dihitung otomatis dari ujung panah."
-        maxWidthClass="max-w-md"
+        subtitle="Nama jalan tampil putih tebal di dalam badan panah merah. Isi daftar Rumah Sakit Terdekat secara manual di bawah."
+        maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleSaveEvacForm} className="space-y-3 text-xs">
           <div>
@@ -3646,6 +3633,111 @@ export default function AdminLiveMapView() {
               placeholder="Contoh: Akses khusus ambulans, hindari penutupan jalan di simpang Sarinah"
               className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
             />
+          </div>
+
+          {/* Daftar Rumah Sakit Terdekat (Input Manual) */}
+          <div className="space-y-2 rounded-xl border border-rose-500/30 bg-zinc-950/75 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-bold text-rose-300">
+                Daftar Rumah Sakit Terdekat (Input Manual)
+              </label>
+              <span className="font-mono text-[10.5px] text-zinc-400">
+                {evacForm.rs_terdekat.length} RS
+              </span>
+            </div>
+
+            <div className="grid grid-cols-[1fr_92px_auto] gap-1.5">
+              <input
+                type="text"
+                value={manualRsNama}
+                onChange={(e) => setManualRsNama(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddManualRs();
+                  }
+                }}
+                placeholder="Nama RS (mis. RSUD TARAKAN)"
+                className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+              />
+              <input
+                type="text"
+                value={manualRsJarak}
+                onChange={(e) => setManualRsJarak(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddManualRs();
+                  }
+                }}
+                placeholder="3,5 km"
+                className="min-w-0 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleAddManualRs}
+                disabled={!manualRsNama.trim()}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Tambah</span>
+              </button>
+            </div>
+
+            {evacForm.rs_terdekat.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-zinc-800 bg-zinc-900/50 px-3 py-2 text-center text-[11px] italic text-zinc-400">
+                Belum ada RS ditambahkan. Isi Nama RS & Jarak lalu klik + Tambah.
+              </div>
+            ) : (
+              <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5 thin-scroll">
+                {evacForm.rs_terdekat.map((rs, idx) => (
+                  <div
+                    key={`manual-rs-${idx}-${rs.nama}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5"
+                  >
+                    <div className="min-w-0 flex-1 truncate font-semibold text-zinc-100">
+                      <span className="mr-1.5 font-mono text-zinc-400">
+                        {idx + 1}.
+                      </span>
+                      <span className="uppercase">{rs.nama}</span>
+                      {rs.jarak && (
+                        <span className="ml-1.5 font-mono text-rose-300">
+                          : {rs.jarak}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveManualRs(idx, -1)}
+                        className="cursor-pointer rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-35"
+                        title="Naikkan urutan"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === evacForm.rs_terdekat.length - 1}
+                        onClick={() => handleMoveManualRs(idx, 1)}
+                        className="cursor-pointer rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-35"
+                        title="Turunkan urutan"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveManualRs(idx)}
+                        className="cursor-pointer rounded border border-red-500/40 bg-red-500/15 px-1.5 py-0.5 text-[11px] font-bold text-red-300 hover:bg-red-500/25"
+                        title="Hapus RS dari daftar"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] text-zinc-400">

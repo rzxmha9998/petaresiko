@@ -289,3 +289,19 @@ export async function fetchRoadDistancesBatch(
     return haversineTop.slice(0, limit);
   }
 }
+
+export function normalizeManualRsList(
+  raw: unknown
+): Array<{ nama: string; jarak: string }> {
+  if (!Array.isArray(raw)) return [];
+  const items: Array<{ nama: string; jarak: string }> = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") continue;
+    const obj = entry as { nama?: unknown; jarak?: unknown };
+    const nama = typeof obj.nama === "string" ? obj.nama.trim() : "";
+    const jarak = typeof obj.jarak === "string" ? obj.jarak.trim() : "";
+    if (!nama) continue;
+    items.push({ nama, jarak });
+  }
+  return items;
+}

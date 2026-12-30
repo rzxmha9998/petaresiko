@@ -7,10 +7,9 @@ import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import {
   buildBlockArrowPolygon,
   computeArrowTextRotateDeg,
-  formatEvacuationDistanceKm,
   getArrowAnchorLngLat,
   getArrowShaftMidpointLngLat,
-  getTopHospitalsHaversine,
+  normalizeManualRsList,
 } from "@/lib/geo/evacuationGeometry";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import { buildGoogleMapsPinUrl } from "@/lib/geo/osrmRoute";
@@ -194,10 +193,6 @@ interface AdminRiskMapProps {
   onDeleteJalurEvakuasi: (jalur: JalurEvakuasi) => void;
   onResizeJalurEvakuasi?: (jalur: JalurEvakuasi, delta: number) => void;
   onArrowScreenPointsChange: (points: Record<string, { x: number; y: number }>) => void;
-  onSelectHospitalFromArrow: (
-    jalur: JalurEvakuasi,
-    hospital: TitikRujukan
-  ) => void;
   onEditRujukan: (item: TitikRujukan) => void;
   onDeleteRujukan: (item: TitikRujukan) => void;
   onRequestHospitalRoute: (
@@ -306,7 +301,6 @@ export default function AdminRiskMap({
   onDeleteJalurEvakuasi,
   onResizeJalurEvakuasi,
   onArrowScreenPointsChange,
-  onSelectHospitalFromArrow,
   onEditRujukan,
   onDeleteRujukan,
   onRequestHospitalRoute,
@@ -364,7 +358,6 @@ export default function AdminRiskMap({
   const onDeleteJalurEvakuasiRef = useRef(onDeleteJalurEvakuasi);
   const onResizeJalurEvakuasiRef = useRef(onResizeJalurEvakuasi);
   const onArrowScreenPointsChangeRef = useRef(onArrowScreenPointsChange);
-  const onSelectHospitalFromArrowRef = useRef(onSelectHospitalFromArrow);
   const onMapViewChangeRef = useRef(onMapViewChange);
   const onEditRujukanRef = useRef(onEditRujukan);
   const onDeleteRujukanRef = useRef(onDeleteRujukan);
@@ -396,7 +389,6 @@ export default function AdminRiskMap({
   onDeleteJalurEvakuasiRef.current = onDeleteJalurEvakuasi;
   onResizeJalurEvakuasiRef.current = onResizeJalurEvakuasi;
   onArrowScreenPointsChangeRef.current = onArrowScreenPointsChange;
-  onSelectHospitalFromArrowRef.current = onSelectHospitalFromArrow;
   onMapViewChangeRef.current = onMapViewChange;
   onEditRujukanRef.current = onEditRujukan;
   onDeleteRujukanRef.current = onDeleteRujukan;
@@ -776,38 +768,30 @@ export default function AdminRiskMap({
 
           const sideLabel =
             jalur.posisi_kartu === "kiri" ? "Pindah ke Kanan" : "Pindah ke Kiri";
-          const nearestHospitals = getTopHospitalsHaversine(
-            jalur.end_lat,
-            jalur.end_lng,
-            titikRujukanRef.current,
-            5
-          );
+          const manualHospitals = normalizeManualRsList(jalur.rs_terdekat);
           const hospitalsHtml =
-            nearestHospitals.length === 0
-              ? `<div style="font-size:11px;color:#71717a;padding:4px 0;">Data RS belum tersedia</div>`
-              : nearestHospitals
+            manualHospitals.length === 0
+              ? `<div style="font-size:11px;color:#71717a;font-style:italic;padding:4px 0;">Belum ada RS ditambahkan (klik Edit untuk mengisi manual)</div>`
+              : manualHospitals
                   .map((entry, idx) => {
-                    const isGov = entry.hospital.kategori === "rs_pemerintah";
-                    const tagColor = isGov ? "#0284c7" : "#d97706";
-                    const tagText = isGov ? "RS Pem" : "RS Swasta";
-                    const distText = formatEvacuationDistanceKm(
-                      entry.distanceMeters
-                    );
                     return `
-                      <button type="button" data-evac-rs="${idx}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:6px;border:1px solid #f1f5f9;background:#f8fafc;cursor:pointer;text-align:left;margin-top:3px;">
-                        <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:11px;color:#0f172a;">
-                          ${idx + 1}. ${escapeHtml(entry.hospital.nama)}
-                          <span style="margin-left:4px;font-size:9.5px;font-weight:700;color:${tagColor};">(${tagText})</span>
+                      <div style="display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:3px 5px;border-radius:5px;background:#f8fafc;border:1px solid #f1f5f9;margin-top:3px;">
+                        <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:11px;color:#0f172a;text-transform:uppercase;">
+                          ${idx + 1}. ${escapeHtml(entry.nama)}
                         </span>
-                        <span style="flex-shrink:0;font-family:monospace;font-size:11px;font-weight:800;color:#be123c;">${escapeHtml(distText)}</span>
-                      </button>
+                        ${
+                          entry.jarak
+                            ? `<span style="flex-shrink:0;font-family:monospace;font-size:11px;font-weight:800;color:#be123c;">: ${escapeHtml(entry.jarak)}</span>`
+                            : ""
+                        }
+                      </div>
                     `;
                   })
                   .join("");
 
           const popupEl = document.createElement("div");
           popupEl.style.cssText =
-            "min-width:255px;max-width:305px;font-size:12px;color:#18181b;line-height:1.4;";
+            "min-width:255px;max-width:310px;font-size:12px;color:#18181b;line-height:1.4;";
           popupEl.innerHTML = `
             <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
               <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${escapeHtml(jalur.warna || "#E11D48")};">
@@ -825,7 +809,7 @@ export default function AdminRiskMap({
             }
             <div style="margin-top:7px;padding-top:6px;border-top:1px solid #e4e4e7;">
               <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#475569;margin-bottom:2px;">
-                Contoh RS Terdekat (Klik untuk Rute)
+                RUMAH SAKIT TERDEKAT
               </div>
               ${hospitalsHtml}
             </div>
@@ -849,15 +833,6 @@ export default function AdminRiskMap({
             .setLngLat(e.lngLat)
             .setDOMContent(popupEl)
             .addTo(map);
-
-          nearestHospitals.forEach((entry, idx) => {
-            popupEl
-              .querySelector(`[data-evac-rs="${idx}"]`)
-              ?.addEventListener("click", () => {
-                popup.remove();
-                onSelectHospitalFromArrowRef.current(jalur, entry.hospital);
-              });
-          });
 
           let liveScale = jalur.scale ?? 1;
           const sizeValEl = popupEl.querySelector<HTMLElement>('[data-evac="size-val"]');

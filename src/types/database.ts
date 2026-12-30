@@ -141,6 +141,11 @@ export interface PlotingItem {
 
 export type PosisiKartuEvakuasi = "kiri" | "kanan";
 
+export interface EvacuationHospitalManualItem {
+  nama: string;
+  jarak: string;
+}
+
 export interface JalurEvakuasi {
   id: string;
   kegiatan_id?: string | null;
@@ -154,6 +159,7 @@ export interface JalurEvakuasi {
   warna: string;
   catatan?: string | null;
   scale?: number | null;
+  rs_terdekat?: EvacuationHospitalManualItem[] | null;
   created_by?: string | null;
   created_at: string;
   updated_at: string;

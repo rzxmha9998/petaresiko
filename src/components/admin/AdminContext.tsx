@@ -84,6 +84,7 @@ export interface JalurEvakuasiInput {
   warna?: string;
   catatan?: string | null;
   scale?: number;
+  rs_terdekat?: Array<{ nama: string; jarak: string }>;
 }
 
 interface AdminContextValue {
@@ -880,6 +881,14 @@ export function AdminProvider({
           typeof input.scale === "number" && Number.isFinite(input.scale)
             ? Math.max(0.4, Math.min(2.5, input.scale))
             : 1.0,
+        rs_terdekat: Array.isArray(input.rs_terdekat)
+          ? input.rs_terdekat
+              .map((r) => ({
+                nama: String(r.nama ?? "").trim(),
+                jarak: String(r.jarak ?? "").trim(),
+              }))
+              .filter((r) => r.nama.length > 0)
+          : [],
       };
       const { data, error } = await supabaseRef.current
         .from("jalur_evakuasi")
@@ -925,6 +934,16 @@ export function AdminProvider({
           typeof input.scale === "number" && Number.isFinite(input.scale)
             ? Math.max(0.4, Math.min(2.5, input.scale))
             : 1.0;
+      }
+      if (input.rs_terdekat !== undefined) {
+        patch.rs_terdekat = Array.isArray(input.rs_terdekat)
+          ? input.rs_terdekat
+              .map((r) => ({
+                nama: String(r.nama ?? "").trim(),
+                jarak: String(r.jarak ?? "").trim(),
+              }))
+              .filter((r) => r.nama.length > 0)
+          : [];
       }
 
       const { data, error } = await supabaseRef.current

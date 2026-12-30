@@ -8,18 +8,12 @@ import {
   type RefObject,
 } from "react";
 import { Download, Loader2, X } from "lucide-react";
-import {
-  fetchRoadDistancesBatch,
-  formatEvacuationDistanceKm,
-  getTopHospitalsHaversine,
-  type EvacuationHospitalEntry,
-} from "@/lib/geo/evacuationGeometry";
-import type { JalurEvakuasi, TitikRujukan } from "@/types/database";
+import { normalizeManualRsList } from "@/lib/geo/evacuationGeometry";
+import type { JalurEvakuasi } from "@/types/database";
 
 interface EvacuationInfographicOverlayProps {
   title: string;
   jalurList: JalurEvakuasi[];
-  titikRujukan: TitikRujukan[];
   arrowScreenPoints: Record<string, { x: number; y: number }>;
   containerRef: RefObject<HTMLDivElement | null>;
   exporting: boolean;
@@ -27,13 +21,11 @@ interface EvacuationInfographicOverlayProps {
   onClearExportError: () => void;
   onExportPng: () => void;
   onExit: () => void;
-  onSelectHospital: (jalur: JalurEvakuasi, hospital: TitikRujukan) => void;
 }
 
 export default function EvacuationInfographicOverlay({
   title,
   jalurList,
-  titikRujukan,
   arrowScreenPoints,
   containerRef,
   exporting,
@@ -41,11 +33,7 @@ export default function EvacuationInfographicOverlay({
   onClearExportError,
   onExportPng,
   onExit,
-  onSelectHospital,
 }: EvacuationInfographicOverlayProps) {
-  const [roadCache, setRoadCache] = useState<
-    Record<string, EvacuationHospitalEntry[]>
-  >({});
   const [connectorLines, setConnectorLines] = useState<
     Array<{
       id: string;
@@ -67,32 +55,6 @@ export default function EvacuationInfographicOverlay({
     () => jalurList.filter((j) => j.posisi_kartu === "kanan"),
     [jalurList]
   );
-
-  // Instant Haversine baseline + async OSRM road distance enrichment per arrow endpoint
-  useEffect(() => {
-    let cancelled = false;
-    if (jalurList.length === 0 || titikRujukan.length === 0) return;
-
-    const loadAll = async () => {
-      await Promise.all(
-        jalurList.map(async (j) => {
-          const results = await fetchRoadDistancesBatch(
-            j.end_lat,
-            j.end_lng,
-            titikRujukan,
-            7
-          );
-          if (!cancelled) {
-            setRoadCache((prev) => ({ ...prev, [j.id]: results }));
-          }
-        })
-      );
-    };
-    void loadAll();
-    return () => {
-      cancelled = true;
-    };
-  }, [jalurList, titikRujukan]);
 
   // Compute red SVG elbow lines from card inner border to projected arrow center on map
   useEffect(() => {
@@ -133,12 +95,10 @@ export default function EvacuationInfographicOverlay({
     }
 
     setConnectorLines(nextLines);
-  }, [jalurList, arrowScreenPoints, containerRef, roadCache]);
+  }, [jalurList, arrowScreenPoints, containerRef]);
 
   const renderCard = (jalur: JalurEvakuasi) => {
-    const hospitals =
-      roadCache[jalur.id] ??
-      getTopHospitalsHaversine(jalur.end_lat, jalur.end_lng, titikRujukan, 7);
+    const hospitals = normalizeManualRsList(jalur.rs_terdekat);
 
     return (
       <div
@@ -168,25 +128,23 @@ export default function EvacuationInfographicOverlay({
 
         <ol className="mt-1.5 space-y-0.5 text-[10.5px] leading-snug text-slate-900">
           {hospitals.length === 0 ? (
-            <li className="py-1 text-center text-slate-500">
-              Data RS belum tersedia
+            <li className="py-1.5 text-center text-[10px] font-medium italic text-slate-500">
+              Belum ada RS ditambahkan (klik Edit untuk mengisi manual)
             </li>
           ) : (
             hospitals.map((entry, idx) => (
-              <li key={entry.hospital.id}>
-                <button
-                  type="button"
-                  onClick={() => onSelectHospital(jalur, entry.hospital)}
-                  className="flex w-full cursor-pointer items-baseline justify-between gap-1.5 rounded px-1 py-0.5 text-left font-bold transition hover:bg-red-50 hover:text-red-700"
-                  title="Klik untuk tampilkan rute jalan raya ke RS ini"
-                >
-                  <span className="truncate uppercase">
-                    {idx + 1}. {entry.hospital.nama}
-                  </span>
+              <li
+                key={`${jalur.id}-rs-${idx}`}
+                className="flex items-baseline justify-between gap-1.5 px-1 py-0.5 font-bold"
+              >
+                <span className="truncate uppercase">
+                  {idx + 1}. {entry.nama}
+                </span>
+                {entry.jarak && (
                   <span className="shrink-0 font-mono text-[10.5px] font-extrabold text-red-700">
-                    : {formatEvacuationDistanceKm(entry.distanceMeters)}
+                    : {entry.jarak}
                   </span>
-                </button>
+                )}
               </li>
             ))
           )}
