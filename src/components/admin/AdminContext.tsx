@@ -81,6 +81,7 @@ export interface JalurEvakuasiInput {
   posisi_kartu: PosisiKartuEvakuasi;
   urutan?: number;
   warna?: string;
+  catatan?: string | null;
 }
 
 interface AdminContextValue {
@@ -862,6 +863,7 @@ export function AdminProvider({
         posisi_kartu: input.posisi_kartu,
         urutan: Number.isFinite(input.urutan) ? Number(input.urutan) : 0,
         warna: input.warna?.trim() || "#E11D48",
+        catatan: input.catatan?.trim() || null,
       };
       const { data, error } = await supabaseRef.current
         .from("jalur_evakuasi")
@@ -900,6 +902,8 @@ export function AdminProvider({
       if (input.posisi_kartu !== undefined) patch.posisi_kartu = input.posisi_kartu;
       if (input.urutan !== undefined) patch.urutan = input.urutan;
       if (input.warna !== undefined) patch.warna = input.warna;
+      if (input.catatan !== undefined)
+        patch.catatan = input.catatan?.trim() || null;
 
       const { data, error } = await supabaseRef.current
         .from("jalur_evakuasi")

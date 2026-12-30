@@ -156,6 +156,11 @@ export default function EvacuationInfographicOverlay({
           <div className="mt-0.5 text-xs font-black uppercase tracking-wide text-red-700">
             {jalur.nama_jalur}
           </div>
+          {jalur.catatan && (
+            <div className="mt-1 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+              {jalur.catatan}
+            </div>
+          )}
           <div className="mt-1.5 border-b border-slate-200 pb-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-800">
             RUMAH SAKIT TERDEKAT
           </div>

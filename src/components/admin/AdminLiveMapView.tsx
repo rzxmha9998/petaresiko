@@ -199,6 +199,7 @@ export default function AdminLiveMapView() {
     posisi_kartu: PosisiKartuEvakuasi;
     urutan: number;
     warna: string;
+    catatan: string;
   }>({
     kegiatan_id: "",
     nama_jalur: "",
@@ -209,6 +210,7 @@ export default function AdminLiveMapView() {
     posisi_kartu: "kiri",
     urutan: 1,
     warna: "#E11D48",
+    catatan: "",
   });
   const [arrowScreenPoints, setArrowScreenPoints] = useState<
     Record<string, { x: number; y: number }>
@@ -905,6 +907,7 @@ export default function AdminLiveMapView() {
         posisi_kartu: autoSide,
         urutan: activeJalurEvakuasi.length + 1,
         warna: "#E11D48",
+        catatan: "",
       });
       setIsPickingEvacuation(null);
       setDraftEvacStart(null);
@@ -925,6 +928,7 @@ export default function AdminLiveMapView() {
       posisi_kartu: jalur.posisi_kartu,
       urutan: jalur.urutan,
       warna: jalur.warna || "#E11D48",
+      catatan: jalur.catatan ?? "",
     });
     setEvacModalOpen(true);
   };
@@ -986,6 +990,7 @@ export default function AdminLiveMapView() {
         posisi_kartu: evacForm.posisi_kartu,
         urutan: evacForm.urutan,
         warna: evacForm.warna || "#E11D48",
+        catatan: evacForm.catatan.trim() || null,
       };
       if (editingJalur) {
         await updateJalurEvakuasi(editingJalur.id, payload);
@@ -1153,6 +1158,9 @@ export default function AdminLiveMapView() {
         onSwapCardSideJalur={(jalur) => void handleSwapCardSideJalur(jalur)}
         onDeleteJalurEvakuasi={(jalur) => void handleDeleteJalurEvakuasi(jalur)}
         onArrowScreenPointsChange={setArrowScreenPoints}
+        onSelectHospitalFromArrow={(jalur, hospital) =>
+          void handleSelectHospitalFromEvacCard(jalur, hospital)
+        }
         onEditRujukan={handleEditRujukan}
         onDeleteRujukan={(item) => void handleDeleteRujukan(item)}
         onRequestHospitalRoute={(oId, kat) =>
@@ -2003,6 +2011,11 @@ export default function AdminLiveMapView() {
                               </span>{" "}
                               • Urutan #{jalur.urutan}
                             </div>
+                            {jalur.catatan && (
+                              <div className="mt-0.5 truncate text-[10px] italic text-rose-200/80">
+                                {jalur.catatan}
+                              </div>
+                            )}
                           </button>
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
@@ -3285,6 +3298,21 @@ export default function AdminLiveMapView() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Catatan Jalur (Opsional)
+            </label>
+            <textarea
+              rows={2}
+              value={evacForm.catatan}
+              onChange={(e) =>
+                setEvacForm((p) => ({ ...p, catatan: e.target.value }))
+              }
+              placeholder="Contoh: Akses khusus ambulans, hindari penutupan jalan di simpang Sarinah"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+            />
           </div>
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] text-zinc-400">
