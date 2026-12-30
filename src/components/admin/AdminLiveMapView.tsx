@@ -175,6 +175,8 @@ export default function AdminLiveMapView() {
   const [movingPlotingItemId, setMovingPlotingItemId] = useState<string | null>(
     null
   );
+  const [globalPlotingScale, setGlobalPlotingScale] = useState<number>(1.0);
+  const [globalEvacScale, setGlobalEvacScale] = useState<number>(1.0);
 
   // Modul Jalur Evakuasi & Kartu Infografis State
   const exportRootRef = useRef<HTMLDivElement | null>(null);
@@ -200,6 +202,7 @@ export default function AdminLiveMapView() {
     urutan: number;
     warna: string;
     catatan: string;
+    scale: number;
   }>({
     kegiatan_id: "",
     nama_jalur: "",
@@ -211,6 +214,7 @@ export default function AdminLiveMapView() {
     urutan: 1,
     warna: "#E11D48",
     catatan: "",
+    scale: 1.0,
   });
   const [arrowScreenPoints, setArrowScreenPoints] = useState<
     Record<string, { x: number; y: number }>
@@ -239,6 +243,7 @@ export default function AdminLiveMapView() {
     lat: number;
     lng: number;
     rotation: number;
+    scale: number;
   }>({
     kegiatan_id: "",
     tipe: "tenda",
@@ -248,6 +253,7 @@ export default function AdminLiveMapView() {
     lat: -6.195,
     lng: 106.823,
     rotation: 0,
+    scale: 1.0,
   });
 
   useEffect(() => {
@@ -742,6 +748,7 @@ export default function AdminLiveMapView() {
       lat: Number(lat.toFixed(6)),
       lng: Number(lng.toFixed(6)),
       rotation: tipe === "stage" ? -6 : 0,
+      scale: 1.0,
     });
     setActivePlotingType(null);
     setPlotingItemModalOpen(true);
@@ -761,6 +768,7 @@ export default function AdminLiveMapView() {
       lat: item.lat,
       lng: item.lng,
       rotation: item.rotation ?? 0,
+      scale: typeof item.scale === "number" && Number.isFinite(item.scale) ? item.scale : 1.0,
     });
     setPlotingItemModalOpen(true);
   };
@@ -798,6 +806,45 @@ export default function AdminLiveMapView() {
     } catch (err) {
       setRouteErrorMsg(
         err instanceof Error ? err.message : "Gagal menghapus item ploting."
+      );
+    }
+  };
+
+  const handleResizePlotingItem = async (item: PlotingItem, delta: number) => {
+    const base =
+      typeof item.scale === "number" && Number.isFinite(item.scale)
+        ? item.scale
+        : 1.0;
+    const nextScale = Math.max(
+      0.4,
+      Math.min(2.5, Number((base + delta).toFixed(2)))
+    );
+    try {
+      await updatePlotingItem(item.id, { scale: nextScale });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal mengubah ukuran item."
+      );
+    }
+  };
+
+  const handleResizeJalurEvakuasi = async (
+    jalur: JalurEvakuasi,
+    delta: number
+  ) => {
+    const base =
+      typeof jalur.scale === "number" && Number.isFinite(jalur.scale)
+        ? jalur.scale
+        : 1.0;
+    const nextScale = Math.max(
+      0.4,
+      Math.min(2.5, Number((base + delta).toFixed(2)))
+    );
+    try {
+      await updateJalurEvakuasi(jalur.id, { scale: nextScale });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal mengubah ukuran panah."
       );
     }
   };
@@ -841,6 +888,7 @@ export default function AdminLiveMapView() {
           lat: plotingForm.lat,
           lng: plotingForm.lng,
           rotation: plotingForm.rotation,
+          scale: plotingForm.scale,
         });
       } else {
         await createPlotingItem({
@@ -852,6 +900,7 @@ export default function AdminLiveMapView() {
           lat: plotingForm.lat,
           lng: plotingForm.lng,
           rotation: plotingForm.rotation,
+          scale: plotingForm.scale,
         });
       }
       setShowPlotingLayer(true);
@@ -908,6 +957,7 @@ export default function AdminLiveMapView() {
         urutan: activeJalurEvakuasi.length + 1,
         warna: "#E11D48",
         catatan: "",
+        scale: 1.0,
       });
       setIsPickingEvacuation(null);
       setDraftEvacStart(null);
@@ -929,6 +979,10 @@ export default function AdminLiveMapView() {
       urutan: jalur.urutan,
       warna: jalur.warna || "#E11D48",
       catatan: jalur.catatan ?? "",
+      scale:
+        typeof jalur.scale === "number" && Number.isFinite(jalur.scale)
+          ? jalur.scale
+          : 1.0,
     });
     setEvacModalOpen(true);
   };
@@ -991,6 +1045,7 @@ export default function AdminLiveMapView() {
         urutan: evacForm.urutan,
         warna: evacForm.warna || "#E11D48",
         catatan: evacForm.catatan.trim() || null,
+        scale: evacForm.scale,
       };
       if (editingJalur) {
         await updateJalurEvakuasi(editingJalur.id, payload);
@@ -1119,6 +1174,8 @@ export default function AdminLiveMapView() {
         showPlotingLayer={showPlotingLayer}
         showEvacuationLayer={showEvacuationLayer}
         evacuationCardMode={evacuationCardMode}
+        globalPlotingScale={globalPlotingScale}
+        globalEvacScale={globalEvacScale}
         showTraffic={showTraffic}
         basemap={basemap}
         selectedOfficerId={selectedOfficerId}
@@ -1153,10 +1210,16 @@ export default function AdminLiveMapView() {
         onEditPlotingItem={handleEditPlotingItem}
         onDeletePlotingItem={(item) => void handleDeletePlotingItem(item)}
         onStartMovePlotingItem={handleStartMovePlotingItem}
+        onResizePlotingItem={(item, delta) =>
+          void handleResizePlotingItem(item, delta)
+        }
         onEditJalurEvakuasi={handleEditJalurEvakuasi}
         onReverseJalurEvakuasi={(jalur) => void handleReverseJalurEvakuasi(jalur)}
         onSwapCardSideJalur={(jalur) => void handleSwapCardSideJalur(jalur)}
         onDeleteJalurEvakuasi={(jalur) => void handleDeleteJalurEvakuasi(jalur)}
+        onResizeJalurEvakuasi={(jalur, delta) =>
+          void handleResizeJalurEvakuasi(jalur, delta)
+        }
         onArrowScreenPointsChange={setArrowScreenPoints}
         onSelectHospitalFromArrow={(jalur, hospital) =>
           void handleSelectHospitalFromEvacCard(jalur, hospital)
@@ -1620,6 +1683,83 @@ export default function AdminLiveMapView() {
               <Crosshair className="h-3.5 w-3.5" />
             </button>
           </div>
+
+          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
+
+          {/* Kontrol Skala Global Cepat (Ploting & Panah Evakuasi) */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+            <div className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-teal-500/30 bg-teal-500/10 px-1.5 py-0.5 text-teal-200">
+              <span className="font-semibold">Ploting:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setGlobalPlotingScale((s) =>
+                    Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                  )
+                }
+                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
+                title="Perkecil semua plotingan"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onClick={() => setGlobalPlotingScale(1.0)}
+                className="min-w-[34px] cursor-pointer text-center font-mono font-bold text-white"
+                title="Reset skala ploting ke 100%"
+              >
+                {Math.round(globalPlotingScale * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setGlobalPlotingScale((s) =>
+                    Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                  )
+                }
+                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
+                title="Perbesar semua plotingan"
+              >
+                +
+              </button>
+            </div>
+
+            <div className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-rose-200">
+              <span className="font-semibold">Panah:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setGlobalEvacScale((s) =>
+                    Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                  )
+                }
+                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
+                title="Perkecil semua panah evakuasi"
+              >
+                -
+              </button>
+              <button
+                type="button"
+                onClick={() => setGlobalEvacScale(1.0)}
+                className="min-w-[34px] cursor-pointer text-center font-mono font-bold text-white"
+                title="Reset skala panah ke 100%"
+              >
+                {Math.round(globalEvacScale * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setGlobalEvacScale((s) =>
+                    Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                  )
+                }
+                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
+                title="Perbesar semua panah evakuasi"
+              >
+                +
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Pemilih Cepat Tipe Aset Ploting */}
@@ -1820,6 +1960,87 @@ export default function AdminLiveMapView() {
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Hapus</span>
                       </button>
+                    </div>
+
+                    {/* Kontrol Skala Global Cepat */}
+                    <div className="space-y-2 rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-[11px]">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-400">
+                        Skala Tampilan Global
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-teal-300">
+                          Ukuran Ploting
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGlobalPlotingScale((s) =>
+                                Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                              )
+                            }
+                            className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                          >
+                            -
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGlobalPlotingScale(1.0)}
+                            className="min-w-[42px] cursor-pointer text-center font-mono font-bold text-white"
+                            title="Reset ke 100%"
+                          >
+                            {Math.round(globalPlotingScale * 100)}%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGlobalPlotingScale((s) =>
+                                Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                              )
+                            }
+                            className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-rose-300">
+                          Ukuran Panah
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGlobalEvacScale((s) =>
+                                Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                              )
+                            }
+                            className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                          >
+                            -
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setGlobalEvacScale(1.0)}
+                            className="min-w-[42px] cursor-pointer text-center font-mono font-bold text-white"
+                            title="Reset ke 100%"
+                          >
+                            {Math.round(globalEvacScale * 100)}%
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setGlobalEvacScale((s) =>
+                                Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                              )
+                            }
+                            className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
                     </div>
 
                     {/* Tombol Cepat Tambah Aset Ploting */}
@@ -3049,6 +3270,62 @@ export default function AdminLiveMapView() {
             </div>
           </div>
 
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-semibold text-zinc-300">
+                Ukuran Marker ({plotingForm.scale.toFixed(2)}x •{" "}
+                {Math.round(plotingForm.scale * 100)}%)
+              </label>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPlotingForm((p) => ({
+                      ...p,
+                      scale: Math.max(0.4, Number((p.scale - 0.1).toFixed(2))),
+                    }))
+                  }
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlotingForm((p) => ({ ...p, scale: 1.0 }))}
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 hover:bg-zinc-800"
+                >
+                  100%
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPlotingForm((p) => ({
+                      ...p,
+                      scale: Math.min(2.5, Number((p.scale + 0.1).toFixed(2))),
+                    }))
+                  }
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={2.5}
+              step={0.05}
+              value={plotingForm.scale}
+              onChange={(e) =>
+                setPlotingForm((p) => ({
+                  ...p,
+                  scale: Number(e.target.value),
+                }))
+              }
+              className="mt-2 w-full accent-teal-500"
+            />
+          </div>
+
           <div>
             <label className="mb-1 block font-semibold text-zinc-300">
               Nama Titik / Label *
@@ -3298,6 +3575,62 @@ export default function AdminLiveMapView() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="font-semibold text-zinc-300">
+                Ukuran Panah ({evacForm.scale.toFixed(2)}x •{" "}
+                {Math.round(evacForm.scale * 100)}%)
+              </label>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEvacForm((p) => ({
+                      ...p,
+                      scale: Math.max(0.4, Number((p.scale - 0.1).toFixed(2))),
+                    }))
+                  }
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEvacForm((p) => ({ ...p, scale: 1.0 }))}
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-300 hover:bg-zinc-800"
+                >
+                  100%
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEvacForm((p) => ({
+                      ...p,
+                      scale: Math.min(2.5, Number((p.scale + 0.1).toFixed(2))),
+                    }))
+                  }
+                  className="cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-bold text-white hover:bg-zinc-800"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={0.4}
+              max={2.5}
+              step={0.05}
+              value={evacForm.scale}
+              onChange={(e) =>
+                setEvacForm((p) => ({
+                  ...p,
+                  scale: Number(e.target.value),
+                }))
+              }
+              className="mt-2 w-full accent-rose-500"
+            />
           </div>
 
           <div>

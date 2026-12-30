@@ -91,73 +91,113 @@ function sanitizeHexColor(raw?: string | null, fallback = "#0284C7"): string {
   return fallback;
 }
 
+export function computePlotingZoomScale(zoom: number): number {
+  const baseZoom = 17;
+  const raw = Math.pow(2, zoom - baseZoom);
+  return Math.max(0.24, Math.min(1.6, raw));
+}
+
+export function computeEffectivePlotingScale(
+  zoom: number,
+  itemScale?: number | null,
+  globalScale = 1
+): number {
+  const zoomScale = computePlotingZoomScale(zoom);
+  const safeItem =
+    typeof itemScale === "number" && Number.isFinite(itemScale)
+      ? Math.max(0.4, Math.min(2.5, itemScale))
+      : 1;
+  const safeGlobal = Number.isFinite(globalScale)
+    ? Math.max(0.4, Math.min(2.5, globalScale))
+    : 1;
+  return Number(Math.max(0.16, Math.min(3.5, zoomScale * safeItem * safeGlobal)).toFixed(3));
+}
+
+export function applyPlotingMarkerScale(
+  rootEl: HTMLElement,
+  scale: number
+): void {
+  const wrap = rootEl.querySelector<HTMLElement>("[data-ploting-scale-wrap]");
+  if (wrap) {
+    wrap.style.transform = `scale(${scale})`;
+  }
+}
+
 export function buildPlotingMarkerHtml(
   item: PlotingItem,
-  options?: { isMoving?: boolean }
+  options?: { isMoving?: boolean; scale?: number }
 ): string {
   const safeName = escapeHtml(item.nama);
   const meta = getPlotingAssetMeta(item.tipe);
   const badgeColor = sanitizeHexColor(item.badge_color, meta.defaultColor);
   const rotation = Number.isFinite(item.rotation) ? item.rotation : 0;
+  const scale =
+    typeof options?.scale === "number" && Number.isFinite(options.scale)
+      ? options.scale
+      : 1;
   const movingRing = options?.isMoving
     ? "outline:2px dashed #38bdf8;outline-offset:4px;border-radius:10px;"
     : "";
 
+  let innerHtml = "";
+
   if (item.tipe === "label_lokasi") {
-    return `
+    innerHtml = `
       <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:rotate(${rotation}deg);${movingRing}">
         <div style="background:${badgeColor};color:#ffffff;font-size:11px;font-weight:900;letter-spacing:0.4px;text-transform:uppercase;padding:3px 9px;border-radius:6px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.45);white-space:nowrap;">
           ${safeName}
         </div>
       </div>
     `;
-  }
-
-  if (item.tipe === "stage") {
+  } else if (item.tipe === "stage") {
     const rot = rotation !== 0 ? rotation : -6;
-    return `
+    innerHtml = `
       <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:rotate(${rot}deg);${movingRing}">
         <div style="background:#ffffff;color:${badgeColor};font-size:12px;font-weight:900;letter-spacing:0.9px;text-transform:uppercase;padding:4px 12px;border-radius:5px;border:2.5px solid ${badgeColor};box-shadow:0 2px 8px rgba(0,0,0,0.45);white-space:nowrap;">
           ${safeName}
         </div>
       </div>
     `;
-  }
-
-  if (item.tipe === "vip") {
-    return `
+  } else if (item.tipe === "vip") {
+    innerHtml = `
       <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:rotate(${rotation}deg);${movingRing}">
         <div style="background:#fef08a;color:#713f12;font-size:11.5px;font-weight:900;letter-spacing:0.7px;text-transform:uppercase;padding:4px 11px;border-radius:6px;border:2px solid ${badgeColor};box-shadow:0 2px 8px rgba(0,0,0,0.45);white-space:nowrap;">
           ${safeName}
         </div>
       </div>
     `;
+  } else {
+    // Tenda Medis, Ambulans PK3D, Ambulans Dinkes
+    const isTent = item.tipe === "tenda";
+    const imgWidth = isTent
+      ? "44px"
+      : item.tipe === "ambulans_pk3d"
+        ? "56px"
+        : "52px";
+    const imgHeight = isTent ? "44px" : "auto";
+
+    innerHtml = `
+      <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;${movingRing}">
+        <div style="transform:rotate(${rotation}deg);display:flex;align-items:center;justify-content:center;">
+          <img
+            src="${meta.iconSrc}"
+            alt="${escapeHtml(meta.label)}"
+            style="width:${imgWidth};height:${imgHeight};object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.75)) drop-shadow(0 0 2px rgba(255,255,255,0.25));display:block;"
+          />
+        </div>
+        <div style="margin-top:2px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeColor};color:#ffffff;font-size:10px;font-weight:800;line-height:1.25;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);">
+          ${safeName}
+        </div>
+      </div>
+    `;
   }
 
-  // Tenda Medis, Ambulans PK3D, Ambulans Dinkes
-  const isTent = item.tipe === "tenda";
-  const imgWidth = isTent ? "44px" : item.tipe === "ambulans_pk3d" ? "56px" : "52px";
-  const imgHeight = isTent ? "44px" : "auto";
-
-  return `
-    <div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;${movingRing}">
-      <div style="transform:rotate(${rotation}deg);display:flex;align-items:center;justify-content:center;">
-        <img
-          src="${meta.iconSrc}"
-          alt="${escapeHtml(meta.label)}"
-          style="width:${imgWidth};height:${imgHeight};object-fit:contain;filter:drop-shadow(0 3px 6px rgba(0,0,0,0.75)) drop-shadow(0 0 2px rgba(255,255,255,0.25));display:block;"
-        />
-      </div>
-      <div style="margin-top:2px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeColor};color:#ffffff;font-size:10px;font-weight:800;line-height:1.25;text-transform:uppercase;padding:2px 7px;border-radius:5px;border:1.5px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.5);">
-        ${safeName}
-      </div>
-    </div>
-  `;
+  return `<div data-ploting-scale-wrap="1" style="transform:scale(${scale});transform-origin:center center;will-change:transform;">${innerHtml}</div>`;
 }
 
 export function createPlotingMarkerElement(
   item: PlotingItem,
-  options?: { isMoving?: boolean }
+  options?: { isMoving?: boolean; scale?: number }
 ): HTMLDivElement {
   const el = document.createElement("div");
   el.innerHTML = buildPlotingMarkerHtml(item, options);

@@ -134,6 +134,7 @@ export interface PlotingItem {
   lat: number;
   lng: number;
   rotation: number;
+  scale?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -152,6 +153,7 @@ export interface JalurEvakuasi {
   urutan: number;
   warna: string;
   catatan?: string | null;
+  scale?: number | null;
   created_by?: string | null;
   created_at: string;
   updated_at: string;

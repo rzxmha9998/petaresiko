@@ -69,6 +69,7 @@ export interface PlotingItemInput {
   lat: number;
   lng: number;
   rotation?: number;
+  scale?: number;
 }
 
 export interface JalurEvakuasiInput {
@@ -82,6 +83,7 @@ export interface JalurEvakuasiInput {
   urutan?: number;
   warna?: string;
   catatan?: string | null;
+  scale?: number;
 }
 
 interface AdminContextValue {
@@ -784,6 +786,10 @@ export function AdminProvider({
           lat: input.lat,
           lng: input.lng,
           rotation: input.rotation ?? 0,
+          scale:
+            typeof input.scale === "number" && Number.isFinite(input.scale)
+              ? Math.max(0.4, Math.min(2.5, input.scale))
+              : 1.0,
         })
         .select("*")
         .single();
@@ -820,6 +826,12 @@ export function AdminProvider({
       if (input.lat !== undefined) payload.lat = input.lat;
       if (input.lng !== undefined) payload.lng = input.lng;
       if (input.rotation !== undefined) payload.rotation = input.rotation;
+      if (input.scale !== undefined) {
+        payload.scale =
+          typeof input.scale === "number" && Number.isFinite(input.scale)
+            ? Math.max(0.4, Math.min(2.5, input.scale))
+            : 1.0;
+      }
 
       const { data, error } = await supabaseRef.current
         .from("ploting_items")
@@ -864,6 +876,10 @@ export function AdminProvider({
         urutan: Number.isFinite(input.urutan) ? Number(input.urutan) : 0,
         warna: input.warna?.trim() || "#E11D48",
         catatan: input.catatan?.trim() || null,
+        scale:
+          typeof input.scale === "number" && Number.isFinite(input.scale)
+            ? Math.max(0.4, Math.min(2.5, input.scale))
+            : 1.0,
       };
       const { data, error } = await supabaseRef.current
         .from("jalur_evakuasi")
@@ -904,6 +920,12 @@ export function AdminProvider({
       if (input.warna !== undefined) patch.warna = input.warna;
       if (input.catatan !== undefined)
         patch.catatan = input.catatan?.trim() || null;
+      if (input.scale !== undefined) {
+        patch.scale =
+          typeof input.scale === "number" && Number.isFinite(input.scale)
+            ? Math.max(0.4, Math.min(2.5, input.scale))
+            : 1.0;
+      }
 
       const { data, error } = await supabaseRef.current
         .from("jalur_evakuasi")

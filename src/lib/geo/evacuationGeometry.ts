@@ -18,7 +18,8 @@ export function buildBlockArrowPolygon(
   startLat: number,
   startLng: number,
   endLat: number,
-  endLng: number
+  endLng: number,
+  scaleFactor = 1
 ): [number, number][][] {
   const midLat = (startLat + endLat) / 2;
   const kx = metersPerDegLng(midLat);
@@ -45,9 +46,13 @@ export function buildBlockArrowPolygon(
   const nx = uy;
   const ny = -ux;
 
-  const shaftHalfW = clamp(len * 0.055, 8.5, 16);
+  const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
+  const shaftHalfW = clamp(len * 0.055, 8.5, 16) * safeScale;
   const headHalfW = shaftHalfW * 2.15;
-  const headLen = clamp(len * 0.28, 22, 56);
+  const headLen = Math.min(
+    len * 0.55,
+    clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
+  );
   const neckDist = Math.max(8, len - headLen);
 
   const toLngLat = (mx: number, my: number): [number, number] => [
@@ -121,6 +126,30 @@ export function buildArrowShaftCenterLine(
   ];
 }
 
+export function getArrowShaftMidpointLngLat(
+  startLat: number,
+  startLng: number,
+  endLat: number,
+  endLng: number
+): [number, number] {
+  const midLat = (startLat + endLat) / 2;
+  const kx = metersPerDegLng(midLat);
+  const dx = (endLng - startLng) * kx;
+  const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
+  const len = Math.hypot(dx, dy);
+
+  if (!Number.isFinite(len) || len < 5) {
+    return [(startLng + endLng) / 2, (startLat + endLat) / 2];
+  }
+
+  const headLen = Math.min(len * 0.5, clamp(len * 0.28, 22, 56));
+  const shaftCenterFraction = Math.max(0.28, (len - headLen) * 0.5 / len);
+  return [
+    startLng + (endLng - startLng) * shaftCenterFraction,
+    startLat + (endLat - startLat) * shaftCenterFraction,
+  ];
+}
+
 export function getArrowAnchorLngLat(
   startLat: number,
   startLng: number,
@@ -144,6 +173,20 @@ export function computeArrowBearingDeg(
   const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
   // Screen angle clockwise from north (0 = north/up, 90 = east/right)
   return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+}
+
+export function computeArrowTextRotateDeg(
+  startLat: number,
+  startLng: number,
+  endLat: number,
+  endLng: number
+): number {
+  const azimuth = computeArrowBearingDeg(startLat, startLng, endLat, endLng);
+  // MapLibre text-rotate is clockwise from horizontal East (90° azimuth -> 0° text-rotate)
+  let rot = ((azimuth - 90 + 540) % 360) - 180;
+  if (rot > 90) rot -= 180;
+  if (rot < -90) rot += 180;
+  return rot;
 }
 
 export function formatEvacuationDistanceKm(meters: number): string {

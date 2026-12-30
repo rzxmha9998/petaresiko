@@ -5,10 +5,11 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import {
-  buildArrowShaftCenterLine,
   buildBlockArrowPolygon,
+  computeArrowTextRotateDeg,
   formatEvacuationDistanceKm,
   getArrowAnchorLngLat,
+  getArrowShaftMidpointLngLat,
   getTopHospitalsHaversine,
 } from "@/lib/geo/evacuationGeometry";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
@@ -37,7 +38,9 @@ import {
   isOfficerSessionActive,
 } from "./officerIcon";
 import {
+  applyPlotingMarkerScale,
   buildPlotingMarkerHtml,
+  computeEffectivePlotingScale,
   createPlotingMarkerElement,
   getPlotingAssetMeta,
 } from "./plotingMarker";
@@ -154,6 +157,8 @@ interface AdminRiskMapProps {
   showPlotingLayer: boolean;
   showEvacuationLayer: boolean;
   evacuationCardMode: boolean;
+  globalPlotingScale: number;
+  globalEvacScale: number;
   showTraffic: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
@@ -182,10 +187,12 @@ interface AdminRiskMapProps {
   onEditPlotingItem: (item: PlotingItem) => void;
   onDeletePlotingItem: (item: PlotingItem) => void;
   onStartMovePlotingItem: (item: PlotingItem) => void;
+  onResizePlotingItem?: (item: PlotingItem, delta: number) => void;
   onEditJalurEvakuasi: (jalur: JalurEvakuasi) => void;
   onReverseJalurEvakuasi: (jalur: JalurEvakuasi) => void;
   onSwapCardSideJalur: (jalur: JalurEvakuasi) => void;
   onDeleteJalurEvakuasi: (jalur: JalurEvakuasi) => void;
+  onResizeJalurEvakuasi?: (jalur: JalurEvakuasi, delta: number) => void;
   onArrowScreenPointsChange: (points: Record<string, { x: number; y: number }>) => void;
   onSelectHospitalFromArrow: (
     jalur: JalurEvakuasi,
@@ -262,6 +269,8 @@ export default function AdminRiskMap({
   showPlotingLayer,
   showEvacuationLayer,
   evacuationCardMode,
+  globalPlotingScale,
+  globalEvacScale,
   showTraffic,
   basemap,
   selectedOfficerId,
@@ -290,10 +299,12 @@ export default function AdminRiskMap({
   onEditPlotingItem,
   onDeletePlotingItem,
   onStartMovePlotingItem,
+  onResizePlotingItem,
   onEditJalurEvakuasi,
   onReverseJalurEvakuasi,
   onSwapCardSideJalur,
   onDeleteJalurEvakuasi,
+  onResizeJalurEvakuasi,
   onArrowScreenPointsChange,
   onSelectHospitalFromArrow,
   onEditRujukan,
@@ -336,6 +347,8 @@ export default function AdminRiskMap({
   const movingPlotingItemIdRef = useRef(movingPlotingItemId);
   const evacuationCardModeRef = useRef(evacuationCardMode);
   const jalurEvakuasiListRef = useRef(jalurEvakuasiList);
+  const globalPlotingScaleRef = useRef(globalPlotingScale);
+  const globalEvacScaleRef = useRef(globalEvacScale);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
   const onPickPlotCoordRef = useRef(onPickPlotCoord);
   const onPickPlotingCoordRef = useRef(onPickPlotingCoord);
@@ -344,10 +357,12 @@ export default function AdminRiskMap({
   const onEditPlotingItemRef = useRef(onEditPlotingItem);
   const onDeletePlotingItemRef = useRef(onDeletePlotingItem);
   const onStartMovePlotingItemRef = useRef(onStartMovePlotingItem);
+  const onResizePlotingItemRef = useRef(onResizePlotingItem);
   const onEditJalurEvakuasiRef = useRef(onEditJalurEvakuasi);
   const onReverseJalurEvakuasiRef = useRef(onReverseJalurEvakuasi);
   const onSwapCardSideJalurRef = useRef(onSwapCardSideJalur);
   const onDeleteJalurEvakuasiRef = useRef(onDeleteJalurEvakuasi);
+  const onResizeJalurEvakuasiRef = useRef(onResizeJalurEvakuasi);
   const onArrowScreenPointsChangeRef = useRef(onArrowScreenPointsChange);
   const onSelectHospitalFromArrowRef = useRef(onSelectHospitalFromArrow);
   const onMapViewChangeRef = useRef(onMapViewChange);
@@ -364,6 +379,8 @@ export default function AdminRiskMap({
   movingPlotingItemIdRef.current = movingPlotingItemId;
   evacuationCardModeRef.current = evacuationCardMode;
   jalurEvakuasiListRef.current = jalurEvakuasiList;
+  globalPlotingScaleRef.current = globalPlotingScale;
+  globalEvacScaleRef.current = globalEvacScale;
   onPickRadarCoordRef.current = onPickRadarCoord;
   onPickPlotCoordRef.current = onPickPlotCoord;
   onPickPlotingCoordRef.current = onPickPlotingCoord;
@@ -372,10 +389,12 @@ export default function AdminRiskMap({
   onEditPlotingItemRef.current = onEditPlotingItem;
   onDeletePlotingItemRef.current = onDeletePlotingItem;
   onStartMovePlotingItemRef.current = onStartMovePlotingItem;
+  onResizePlotingItemRef.current = onResizePlotingItem;
   onEditJalurEvakuasiRef.current = onEditJalurEvakuasi;
   onReverseJalurEvakuasiRef.current = onReverseJalurEvakuasi;
   onSwapCardSideJalurRef.current = onSwapCardSideJalur;
   onDeleteJalurEvakuasiRef.current = onDeleteJalurEvakuasi;
+  onResizeJalurEvakuasiRef.current = onResizeJalurEvakuasi;
   onArrowScreenPointsChangeRef.current = onArrowScreenPointsChange;
   onSelectHospitalFromArrowRef.current = onSelectHospitalFromArrow;
   onMapViewChangeRef.current = onMapViewChange;
@@ -387,6 +406,8 @@ export default function AdminRiskMap({
   titikRujukanRef.current = titikRujukan;
 
   const [styleRevision, setStyleRevision] = useState(0);
+  const [arrowZoomStep, setArrowZoomStep] = useState(14.25);
+  const lastArrowZoomStepRef = useRef(14.25);
   const is3DRef = useRef(is3D);
   const prevIs3DRef = useRef(is3D);
   is3DRef.current = is3D;
@@ -451,6 +472,23 @@ export default function AdminRiskMap({
       onArrowScreenPointsChangeRef.current(next);
     };
 
+    const syncPlotingMarkerZoomScales = () => {
+      const z = map.getZoom();
+      for (const entry of plotingMarkersRef.current.values()) {
+        const effectiveScale = computeEffectivePlotingScale(
+          z,
+          entry.item.scale,
+          globalPlotingScaleRef.current
+        );
+        applyPlotingMarkerScale(entry.marker.getElement(), effectiveScale);
+      }
+      const quantized = Math.round(z * 4) / 4;
+      if (Math.abs(quantized - lastArrowZoomStepRef.current) >= 0.25) {
+        lastArrowZoomStepRef.current = quantized;
+        setArrowZoomStep(quantized);
+      }
+    };
+
     map.on("click", (e) => {
       if (isPickingEvacuationRef.current) {
         onPickEvacuationCoordRef.current(e.lngLat.lat, e.lngLat.lng);
@@ -469,12 +507,14 @@ export default function AdminRiskMap({
       }
     });
 
+    map.on("zoom", syncPlotingMarkerZoomScales);
     map.on("move", projectEvacuationArrows);
     map.on("resize", projectEvacuationArrows);
     map.on("moveend", () => {
       const center = map.getCenter();
       onMapViewChangeRef.current?.(center.lat, center.lng, map.getZoom());
       projectEvacuationArrows();
+      syncPlotingMarkerZoomScales();
     });
 
     map.on("dragstart", () => onAutoRotateChangeRef.current(false));
@@ -789,7 +829,15 @@ export default function AdminRiskMap({
               </div>
               ${hospitalsHtml}
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+              <span style="font-size:10.5px;font-weight:700;color:#475569;">Ukuran Panah</span>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <button type="button" data-evac="size-dec" style="width:24px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:800;cursor:pointer;">-</button>
+                <span data-evac="size-val" style="min-width:38px;text-align:center;font-family:monospace;font-size:11px;font-weight:800;color:#0f172a;">${Math.round((jalur.scale ?? 1) * 100)}%</span>
+                <button type="button" data-evac="size-inc" style="width:24px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:800;cursor:pointer;">+</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px;padding-top:6px;border-top:1px solid #e4e4e7;">
               <button type="button" data-evac="edit" style="padding:5px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
               <button type="button" data-evac="reverse" style="padding:5px 7px;border-radius:6px;border:1px solid #fda4af;background:#fff1f2;color:#be123c;font-size:11px;font-weight:700;cursor:pointer;">Balik Arah</button>
               <button type="button" data-evac="swap" style="padding:5px 7px;border-radius:6px;border:1px solid #bae6fd;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;">${sideLabel}</button>
@@ -809,6 +857,19 @@ export default function AdminRiskMap({
                 popup.remove();
                 onSelectHospitalFromArrowRef.current(jalur, entry.hospital);
               });
+          });
+
+          let liveScale = jalur.scale ?? 1;
+          const sizeValEl = popupEl.querySelector<HTMLElement>('[data-evac="size-val"]');
+          popupEl.querySelector('[data-evac="size-dec"]')?.addEventListener("click", () => {
+            liveScale = Math.max(0.4, Number((liveScale - 0.15).toFixed(2)));
+            if (sizeValEl) sizeValEl.textContent = `${Math.round(liveScale * 100)}%`;
+            onResizeJalurEvakuasiRef.current?.(jalur, -0.15);
+          });
+          popupEl.querySelector('[data-evac="size-inc"]')?.addEventListener("click", () => {
+            liveScale = Math.min(2.5, Number((liveScale + 0.15).toFixed(2)));
+            if (sizeValEl) sizeValEl.textContent = `${Math.round(liveScale * 100)}%`;
+            onResizeJalurEvakuasiRef.current?.(jalur, 0.15);
           });
 
           popupEl.querySelector('[data-evac="edit"]')?.addEventListener("click", () => {
@@ -861,31 +922,37 @@ export default function AdminRiskMap({
           type: "symbol",
           source: "jalur-evakuasi-label-source",
           layout: {
-            "symbol-placement": "line-center",
+            "symbol-placement": "point",
             "text-field": ["get", "nama_jalur"],
             "text-font": ["Noto Sans Bold", "Noto Sans Regular"],
             "text-size": [
               "interpolate",
               ["linear"],
               ["zoom"],
-              12,
-              10.5,
+              10,
+              ["*", 9.5, ["coalesce", ["get", "_textScale"], 1]],
+              13,
+              ["*", 11.5, ["coalesce", ["get", "_textScale"], 1]],
               15,
-              13.5,
+              ["*", 13.5, ["coalesce", ["get", "_textScale"], 1]],
               17,
-              16,
+              ["*", 16, ["coalesce", ["get", "_textScale"], 1]],
             ],
+            "text-rotate": ["coalesce", ["get", "_textRotate"], 0],
+            "text-anchor": "center",
+            "text-justify": "center",
+            "text-max-width": 24,
             "text-letter-spacing": 0.04,
-            "text-max-angle": 45,
             "text-rotation-alignment": "map",
             "text-pitch-alignment": "map",
             "text-allow-overlap": true,
             "text-ignore-placement": true,
+            "text-optional": false,
           },
           paint: {
             "text-color": "#ffffff",
             "text-halo-color": "#881337",
-            "text-halo-width": 1.6,
+            "text-halo-width": 1.8,
           },
         });
       }
@@ -1675,15 +1742,22 @@ export default function AdminRiskMap({
       }
     }
 
+    const currentZoom = map.getZoom();
+
     for (const item of plotingItems) {
       const isMoving = movingPlotingItemId === item.id;
+      const effectiveScale = computeEffectivePlotingScale(
+        currentZoom,
+        item.scale,
+        globalPlotingScale
+      );
       const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${isMoving ? 1 : 0}`;
       const meta = getPlotingAssetMeta(item.tipe);
 
       const buildPopupContent = (currentItem: PlotingItem) => {
         const container = document.createElement("div");
         container.style.cssText =
-          "min-width:210px;max-width:260px;font-size:12px;color:#18181b;line-height:1.4;";
+          "min-width:215px;max-width:265px;font-size:12px;color:#18181b;line-height:1.4;";
         const badgeColor = currentItem.badge_color || meta.defaultColor;
         container.innerHTML = `
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
@@ -1700,7 +1774,15 @@ export default function AdminRiskMap({
           <div style="margin-top:4px;font-size:10.5px;color:#71717a;font-family:monospace;">
             ${currentItem.lat.toFixed(6)}, ${currentItem.lng.toFixed(6)}
           </div>
-          <div style="display:flex;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:7px;padding-top:7px;border-top:1px solid #e4e4e7;">
+            <span style="font-size:10.5px;font-weight:700;color:#475569;">Ukuran</span>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button type="button" data-p-action="size-dec" style="width:24px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:800;cursor:pointer;">-</button>
+              <span data-p-action="size-val" style="min-width:38px;text-align:center;font-family:monospace;font-size:11px;font-weight:800;color:#0f172a;">${Math.round((currentItem.scale ?? 1) * 100)}%</span>
+              <button type="button" data-p-action="size-inc" style="width:24px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:12px;font-weight:800;cursor:pointer;">+</button>
+            </div>
+          </div>
+          <div style="display:flex;gap:5px;margin-top:6px;padding-top:6px;border-top:1px solid #e4e4e7;">
             <button type="button" data-p-action="edit" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
             <button type="button" data-p-action="move" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #7dd3fc;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;">Geser</button>
             <button type="button" data-p-action="delete" style="padding:5px 8px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer;">Hapus</button>
@@ -1717,6 +1799,26 @@ export default function AdminRiskMap({
         const latestItem = currentEntry?.item ?? item;
         const contentEl = buildPopupContent(latestItem);
         popup.setDOMContent(contentEl);
+
+        let liveScale = latestItem.scale ?? 1;
+        const sizeValEl = contentEl.querySelector<HTMLElement>(
+          '[data-p-action="size-val"]'
+        );
+        contentEl
+          .querySelector('[data-p-action="size-dec"]')
+          ?.addEventListener("click", () => {
+            liveScale = Math.max(0.4, Number((liveScale - 0.15).toFixed(2)));
+            if (sizeValEl) sizeValEl.textContent = `${Math.round(liveScale * 100)}%`;
+            onResizePlotingItemRef.current?.(latestItem, -0.15);
+          });
+        contentEl
+          .querySelector('[data-p-action="size-inc"]')
+          ?.addEventListener("click", () => {
+            liveScale = Math.min(2.5, Number((liveScale + 0.15).toFixed(2)));
+            if (sizeValEl) sizeValEl.textContent = `${Math.round(liveScale * 100)}%`;
+            onResizePlotingItemRef.current?.(latestItem, 0.15);
+          });
+
         contentEl
           .querySelector('[data-p-action="edit"]')
           ?.addEventListener("click", () => {
@@ -1739,7 +1841,10 @@ export default function AdminRiskMap({
 
       const existing = plotingMarkersRef.current.get(item.id);
       if (!existing) {
-        const el = createPlotingMarkerElement(item, { isMoving });
+        const el = createPlotingMarkerElement(item, {
+          isMoving,
+          scale: effectiveScale,
+        });
         const popup = new maplibregl.Popup({ offset: 18 });
         popup.on("open", () => bindPopupActions(popup, item.id));
 
@@ -1769,9 +1874,11 @@ export default function AdminRiskMap({
         if (existing.lastSig !== sig) {
           existing.marker.getElement().innerHTML = buildPlotingMarkerHtml(
             item,
-            { isMoving }
+            { isMoving, scale: effectiveScale }
           );
           existing.lastSig = sig;
+        } else {
+          applyPlotingMarkerScale(existing.marker.getElement(), effectiveScale);
         }
         const existingPopup = existing.marker.getPopup();
         if (existingPopup?.isOpen()) {
@@ -1779,7 +1886,7 @@ export default function AdminRiskMap({
         }
       }
     }
-  }, [plotingItems, showPlotingLayer, movingPlotingItemId]);
+  }, [plotingItems, showPlotingLayer, movingPlotingItemId, globalPlotingScale]);
 
   // Sync Jalur Evakuasi Block Arrows + Street Labels
   useEffect(() => {
@@ -1799,51 +1906,87 @@ export default function AdminRiskMap({
       return;
     }
 
+    const zoomWidthBoost = Math.max(
+      1,
+      Math.min(4.8, Math.pow(1.62, 16 - arrowZoomStep))
+    );
+
     if (polySrc) {
       polySrc.setData({
         type: "FeatureCollection",
-        features: jalurEvakuasiList.map((j) => ({
-          type: "Feature",
-          geometry: {
-            type: "Polygon",
-            coordinates: buildBlockArrowPolygon(
-              j.start_lat,
-              j.start_lng,
-              j.end_lat,
-              j.end_lng
-            ),
-          },
-          properties: {
-            id: j.id,
-            nama_jalur: j.nama_jalur,
-            _warna: j.warna || "#E11D48",
-          },
-        })),
+        features: jalurEvakuasiList.map((j) => {
+          const itemScale =
+            typeof j.scale === "number" && Number.isFinite(j.scale)
+              ? Math.max(0.4, Math.min(2.5, j.scale))
+              : 1;
+          const totalScale = itemScale * globalEvacScale * zoomWidthBoost;
+          return {
+            type: "Feature",
+            geometry: {
+              type: "Polygon",
+              coordinates: buildBlockArrowPolygon(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng,
+                totalScale
+              ),
+            },
+            properties: {
+              id: j.id,
+              nama_jalur: j.nama_jalur,
+              _warna: j.warna || "#E11D48",
+            },
+          };
+        }),
       });
     }
 
     if (labelSrc) {
       labelSrc.setData({
         type: "FeatureCollection",
-        features: jalurEvakuasiList.map((j) => ({
-          type: "Feature",
-          geometry: {
-            type: "LineString",
-            coordinates: buildArrowShaftCenterLine(
-              j.start_lat,
-              j.start_lng,
-              j.end_lat,
-              j.end_lng
-            ),
-          },
-          properties: {
-            id: j.id,
-            nama_jalur: j.nama_jalur.toUpperCase(),
-          },
-        })),
+        features: jalurEvakuasiList.map((j) => {
+          const itemScale =
+            typeof j.scale === "number" && Number.isFinite(j.scale)
+              ? Math.max(0.4, Math.min(2.5, j.scale))
+              : 1;
+          const textScale = Math.max(
+            0.65,
+            Math.min(1.6, (itemScale * globalEvacScale + 1) / 2)
+          );
+          return {
+            type: "Feature",
+            geometry: {
+              type: "Point",
+              coordinates: getArrowShaftMidpointLngLat(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng
+              ),
+            },
+            properties: {
+              id: j.id,
+              nama_jalur: j.nama_jalur.toUpperCase(),
+              _textRotate: computeArrowTextRotateDeg(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng
+              ),
+              _textScale: textScale,
+            },
+          };
+        }),
       });
     }
-  }, [jalurEvakuasiList, showEvacuationLayer, styleRevision]);
+  }, [
+    jalurEvakuasiList,
+    showEvacuationLayer,
+    styleRevision,
+    globalEvacScale,
+    arrowZoomStep,
+  ]);
 
   // Sync Draft Pangkal Panah Evakuasi (Titik klik ke-1)
   useEffect(() => {
