@@ -130,11 +130,20 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             .from('jalur_evakuasi')
             .select()
             .order('urutan', ascending: true),
-        _supabase
+      ]);
+
+      final pipaGasRaw = <dynamic>[];
+      for (var from = 0; from < 10000; from += 1000) {
+        final chunk = await _supabase
             .from('jalur_pipa_gas')
             .select()
-            .order('created_at', ascending: false),
-      ]);
+            .order('created_at', ascending: false)
+            .range(from, from + 999);
+        final rows = chunk as List<dynamic>;
+        if (rows.isEmpty) break;
+        pipaGasRaw.addAll(rows);
+        if (rows.length < 1000) break;
+      }
 
       final zonesRaw = results[0] as List<dynamic>;
       final peersRaw = results[1] as List<dynamic>;
@@ -143,7 +152,6 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
       final kegiatanRaw = results[4] as List<dynamic>;
       final plotingRaw = results[5] as List<dynamic>;
       final evacRaw = results[6] as List<dynamic>;
-      final pipaGasRaw = results[7] as List<dynamic>;
 
       _radarZones = zonesRaw
           .map((e) => ZonaRisiko.fromJson(Map<String, dynamic>.from(e as Map)))

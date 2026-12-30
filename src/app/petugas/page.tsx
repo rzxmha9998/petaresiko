@@ -53,7 +53,6 @@ export default async function PetugasPage() {
     { data: kegiatanList },
     { data: plotingItems },
     { data: jalurEvakuasi },
-    { data: jalurPipaGas },
   ] = await Promise.all([
     supabase
       .from("zona_risiko")
@@ -85,11 +84,19 @@ export default async function PetugasPage() {
       .from("jalur_evakuasi")
       .select("*")
       .order("urutan", { ascending: true }),
-    supabase
+  ]);
+
+  const allJalurPipaGas: JalurPipaGas[] = [];
+  for (let from = 0; from < 10000; from += 1000) {
+    const { data: pgChunk, error: pgErr } = await supabase
       .from("jalur_pipa_gas")
       .select("*")
-      .order("created_at", { ascending: false }),
-  ]);
+      .order("created_at", { ascending: false })
+      .range(from, from + 999);
+    if (pgErr || !pgChunk || pgChunk.length === 0) break;
+    allJalurPipaGas.push(...(pgChunk as JalurPipaGas[]));
+    if (pgChunk.length < 1000) break;
+  }
 
   const latestByOfficer = new Map<string, LokasiPetugas>();
   for (const loc of (recentLocations ?? []) as LokasiPetugas[]) {
@@ -114,7 +121,7 @@ export default async function PetugasPage() {
       initialKegiatanList={(kegiatanList ?? []) as KegiatanPloting[]}
       initialPlotingItems={(plotingItems ?? []) as PlotingItem[]}
       initialJalurEvakuasi={(jalurEvakuasi ?? []) as JalurEvakuasi[]}
-      initialJalurPipaGas={(jalurPipaGas ?? []) as JalurPipaGas[]}
+      initialJalurPipaGas={allJalurPipaGas}
     />
   );
 }

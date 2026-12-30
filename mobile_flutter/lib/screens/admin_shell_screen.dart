@@ -104,10 +104,18 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           .from('jalur_evakuasi')
           .select()
           .order('urutan', ascending: true);
-      final pipaGasRaw = await _supabase
-          .from('jalur_pipa_gas')
-          .select()
-          .order('created_at', ascending: false);
+      final pipaGasRaw = <dynamic>[];
+      for (var from = 0; from < 10000; from += 1000) {
+        final chunk = await _supabase
+            .from('jalur_pipa_gas')
+            .select()
+            .order('created_at', ascending: false)
+            .range(from, from + 999);
+        final rows = chunk as List<dynamic>;
+        if (rows.isEmpty) break;
+        pipaGasRaw.addAll(rows);
+        if (rows.length < 1000) break;
+      }
 
       _officerProfiles.clear();
       for (final p in (profsRaw as List<dynamic>)) {
@@ -148,7 +156,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           .map((e) => JalurEvakuasi.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
-      _jalurPipaGas = (pipaGasRaw as List<dynamic>)
+      _jalurPipaGas = pipaGasRaw
           .map((e) => JalurPipaGas.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 

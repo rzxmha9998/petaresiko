@@ -217,6 +217,7 @@ export default function AdminLiveMapView() {
     tekanan: "menengah",
     diameter: "",
   });
+  const [pipaSearchQuery, setPipaSearchQuery] = useState("");
 
   const mapViewportRef = useRef({
     lat: JAKARTA_CENTER[0],
@@ -3189,61 +3190,94 @@ export default function AdminLiveMapView() {
                     Belum ada jalur pipa gas terpetakan. Gambar manual di peta atau import file <b>.geojson / .kml</b>.
                   </div>
                 ) : (
-                  <div className="space-y-2">
-                    {jalurPipaGasList.map((pipa) => {
-                      const meta = getGasPressureMeta(pipa.tekanan);
-                      const coords = normalizeCoordinatesList(pipa.coordinates);
-                      return (
-                        <div
-                          key={pipa.id}
-                          className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-xs"
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black"
-                                  style={{ backgroundColor: meta.color }}
-                                />
-                                <span className="truncate font-bold text-zinc-100">
-                                  {pipa.nama_jalur}
-                                </span>
-                              </div>
-                              <div className="mt-0.5 text-[10.5px] text-zinc-400">
-                                {meta.label}
-                                {pipa.operator ? ` • ${pipa.operator}` : ""}
-                                {pipa.diameter ? ` • ${pipa.diameter}` : ""}
-                                {` • ${formatPipelineLength(coords)}`}
-                              </div>
-                            </div>
+                  (() => {
+                    const q = pipaSearchQuery.trim().toLowerCase();
+                    const filtered = q
+                      ? jalurPipaGasList.filter(
+                          (p) =>
+                            p.nama_jalur.toLowerCase().includes(q) ||
+                            (p.operator ?? "").toLowerCase().includes(q) ||
+                            (p.tekanan ?? "").toLowerCase().includes(q) ||
+                            (p.diameter ?? "").toLowerCase().includes(q)
+                        )
+                      : jalurPipaGasList;
+                    const visible = filtered.slice(0, 60);
+                    return (
+                      <div className="space-y-2">
+                        <input
+                          type="search"
+                          value={pipaSearchQuery}
+                          onChange={(e) => setPipaSearchQuery(e.target.value)}
+                          placeholder={`Cari dari ${jalurPipaGasList.length} jalur pipa (nama/operator/tekanan)...`}
+                          className="w-full rounded-lg border border-zinc-800 bg-[#0b0e14] px-2.5 py-1.5 text-[11px] text-zinc-100 placeholder-zinc-500 outline-none focus:border-yellow-400/60"
+                        />
+                        {filtered.length > visible.length && (
+                          <div className="text-[10.5px] text-zinc-400">
+                            Menampilkan {visible.length} dari {filtered.length} jalur. Gunakan pencarian di atas untuk menyaring ruas tertentu.
                           </div>
-                          <div className="mt-2 grid grid-cols-3 gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleFocusGasPipeline(pipa)}
-                              className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/10 py-1 text-[10.5px] font-semibold text-sky-300 hover:bg-sky-500/20"
-                            >
-                              Fokus
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleEditJalurPipaGas(pipa)}
-                              className="cursor-pointer rounded-lg border border-zinc-700 bg-zinc-900 py-1 text-[10.5px] font-semibold text-zinc-200 hover:bg-zinc-800"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteJalurPipaGas(pipa)}
-                              className="cursor-pointer rounded-lg border border-red-500/40 bg-red-500/10 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-500/20"
-                            >
-                              Hapus
-                            </button>
+                        )}
+                        {visible.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0b0e14] p-3 text-center text-[11px] text-zinc-400">
+                            Tidak ada jalur pipa yang cocok dengan &ldquo;{pipaSearchQuery}&rdquo;.
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        ) : (
+                          visible.map((pipa) => {
+                            const meta = getGasPressureMeta(pipa.tekanan);
+                            const coords = normalizeCoordinatesList(pipa.coordinates);
+                            return (
+                              <div
+                                key={pipa.id}
+                                className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-xs"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span
+                                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-black"
+                                        style={{ backgroundColor: meta.color }}
+                                      />
+                                      <span className="truncate font-bold text-zinc-100">
+                                        {pipa.nama_jalur}
+                                      </span>
+                                    </div>
+                                    <div className="mt-0.5 text-[10.5px] text-zinc-400">
+                                      {meta.label}
+                                      {pipa.operator ? ` • ${pipa.operator}` : ""}
+                                      {pipa.diameter ? ` • ${pipa.diameter}` : ""}
+                                      {` • ${formatPipelineLength(coords)}`}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="mt-2 grid grid-cols-3 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleFocusGasPipeline(pipa)}
+                                    className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/10 py-1 text-[10.5px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                                  >
+                                    Fokus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleEditJalurPipaGas(pipa)}
+                                    className="cursor-pointer rounded-lg border border-zinc-700 bg-zinc-900 py-1 text-[10.5px] font-semibold text-zinc-200 hover:bg-zinc-800"
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteJalurPipaGas(pipa)}
+                                    className="cursor-pointer rounded-lg border border-red-500/40 bg-red-500/10 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-500/20"
+                                  >
+                                    Hapus
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    );
+                  })()
                 )}
               </div>
             )}

@@ -204,6 +204,25 @@ export function AdminProvider({
     return () => clearInterval(t);
   }, []);
 
+  const fetchAllJalurPipaGas = useCallback(
+    async (client: ReturnType<typeof createClient>) => {
+      const allRows: JalurPipaGas[] = [];
+      const pageSize = 1000;
+      for (let from = 0; from < 10000; from += pageSize) {
+        const { data, error } = await client
+          .from("jalur_pipa_gas")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (error || !data || data.length === 0) break;
+        allRows.push(...(data as JalurPipaGas[]));
+        if (data.length < pageSize) break;
+      }
+      return allRows;
+    },
+    []
+  );
+
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -217,7 +236,7 @@ export function AdminProvider({
         { data: kegiatans },
         { data: pItems },
         { data: jalurs },
-        { data: gasPipes },
+        gasPipes,
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -252,10 +271,7 @@ export function AdminProvider({
           .select("*")
           .order("urutan", { ascending: true })
           .order("created_at", { ascending: true }),
-        supabase
-          .from("jalur_pipa_gas")
-          .select("*")
-          .order("created_at", { ascending: false }),
+        fetchAllJalurPipaGas(supabase),
       ]);
 
       if (profs) {
@@ -278,12 +294,12 @@ export function AdminProvider({
       if (kegiatans) setKegiatanPlotingList(kegiatans as KegiatanPloting[]);
       if (pItems) setPlotingItems(pItems as PlotingItem[]);
       if (jalurs) setJalurEvakuasiList(jalurs as JalurEvakuasi[]);
-      if (gasPipes) setJalurPipaGasList(gasPipes as JalurPipaGas[]);
+      setJalurPipaGasList(gasPipes);
       setLastRefreshedAt(new Date().toISOString());
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [fetchAllJalurPipaGas]);
 
   useEffect(() => {
     const supabase = supabaseRef.current;
@@ -314,15 +330,12 @@ export function AdminProvider({
         .select("*")
         .order("urutan", { ascending: true })
         .order("created_at", { ascending: true }),
-      supabase
-        .from("jalur_pipa_gas")
-        .select("*")
-        .order("created_at", { ascending: false }),
-    ]).then(([kRes, iRes, jRes, gRes]) => {
+      fetchAllJalurPipaGas(supabase),
+    ]).then(([kRes, iRes, jRes, gRows]) => {
       if (kRes.data) setKegiatanPlotingList(kRes.data as KegiatanPloting[]);
       if (iRes.data) setPlotingItems(iRes.data as PlotingItem[]);
       if (jRes.data) setJalurEvakuasiList(jRes.data as JalurEvakuasi[]);
-      if (gRes.data) setJalurPipaGasList(gRes.data as JalurPipaGas[]);
+      setJalurPipaGasList(gRows);
     });
 
     const channel = supabase
