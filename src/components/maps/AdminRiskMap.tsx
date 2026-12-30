@@ -13,11 +13,17 @@ import {
   getArrowShaftMidpointLngLat,
   normalizeManualRsList,
 } from "@/lib/geo/evacuationGeometry";
+import {
+  formatPipelineLength,
+  getGasPressureMeta,
+  normalizeCoordinatesList,
+} from "@/lib/geo/gasPipelineParser";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import { buildGoogleMapsPinUrl } from "@/lib/geo/osrmRoute";
 import type {
   JakartaRiskProperties,
   JalurEvakuasi,
+  JalurPipaGas,
   LokasiPetugas,
   OfficerTrackingState,
   PlotingItem,
@@ -150,6 +156,7 @@ interface AdminRiskMapProps {
   titikRujukan: TitikRujukan[];
   plotingItems: PlotingItem[];
   jalurEvakuasiList: JalurEvakuasi[];
+  jalurPipaGasList: JalurPipaGas[];
   showRiskLayer: boolean;
   showRadarLayer: boolean;
   showGovHospitalLayer: boolean;
@@ -157,6 +164,7 @@ interface AdminRiskMapProps {
   showClinicLayer: boolean;
   showPlotingLayer: boolean;
   showEvacuationLayer: boolean;
+  showGasPipelineLayer: boolean;
   evacuationCardMode: boolean;
   globalPlotingScale: number;
   globalEvacScale: number;
@@ -170,6 +178,8 @@ interface AdminRiskMapProps {
   isPlottingRujukan: boolean;
   isPlottingKegiatanItem: boolean;
   isPickingEvacuation: "start" | "end" | null;
+  isDrawingGasPipeline: boolean;
+  draftGasPoints: [number, number][];
   draftEvacuationStart: { lat: number; lng: number } | null;
   movingPlotingItemId: string | null;
   draftRadar: DraftRadarState;
@@ -184,6 +194,7 @@ interface AdminRiskMapProps {
   onPickPlotCoord: (lat: number, lng: number) => void;
   onPickPlotingCoord: (lat: number, lng: number) => void;
   onPickEvacuationCoord: (lat: number, lng: number) => void;
+  onPickGasPoint: (lat: number, lng: number) => void;
   onMovePlotingItemCoord: (id: string, lat: number, lng: number) => void;
   onEditPlotingItem: (item: PlotingItem) => void;
   onDeletePlotingItem: (item: PlotingItem) => void;
@@ -194,6 +205,8 @@ interface AdminRiskMapProps {
   onSwapCardSideJalur: (jalur: JalurEvakuasi) => void;
   onDeleteJalurEvakuasi: (jalur: JalurEvakuasi) => void;
   onResizeJalurEvakuasi?: (jalur: JalurEvakuasi, delta: number) => void;
+  onEditJalurPipaGas: (pipa: JalurPipaGas) => void;
+  onDeleteJalurPipaGas: (pipa: JalurPipaGas) => void;
   onArrowScreenPointsChange: (points: Record<string, { x: number; y: number }>) => void;
   onEditRujukan: (item: TitikRujukan) => void;
   onDeleteRujukan: (item: TitikRujukan) => void;
@@ -258,6 +271,7 @@ export default function AdminRiskMap({
   titikRujukan,
   plotingItems,
   jalurEvakuasiList,
+  jalurPipaGasList,
   showRiskLayer,
   showRadarLayer,
   showGovHospitalLayer,
@@ -265,6 +279,7 @@ export default function AdminRiskMap({
   showClinicLayer,
   showPlotingLayer,
   showEvacuationLayer,
+  showGasPipelineLayer,
   evacuationCardMode,
   globalPlotingScale,
   globalEvacScale,
@@ -278,6 +293,8 @@ export default function AdminRiskMap({
   isPlottingRujukan,
   isPlottingKegiatanItem,
   isPickingEvacuation,
+  isDrawingGasPipeline,
+  draftGasPoints,
   draftEvacuationStart,
   movingPlotingItemId,
   draftRadar,
@@ -292,6 +309,7 @@ export default function AdminRiskMap({
   onPickPlotCoord,
   onPickPlotingCoord,
   onPickEvacuationCoord,
+  onPickGasPoint,
   onMovePlotingItemCoord,
   onEditPlotingItem,
   onDeletePlotingItem,
@@ -302,6 +320,8 @@ export default function AdminRiskMap({
   onSwapCardSideJalur,
   onDeleteJalurEvakuasi,
   onResizeJalurEvakuasi,
+  onEditJalurPipaGas,
+  onDeleteJalurPipaGas,
   onArrowScreenPointsChange,
   onEditRujukan,
   onDeleteRujukan,
@@ -340,15 +360,18 @@ export default function AdminRiskMap({
   const isPlottingRujukanRef = useRef(isPlottingRujukan);
   const isPlottingKegiatanItemRef = useRef(isPlottingKegiatanItem);
   const isPickingEvacuationRef = useRef(isPickingEvacuation);
+  const isDrawingGasPipelineRef = useRef(isDrawingGasPipeline);
   const movingPlotingItemIdRef = useRef(movingPlotingItemId);
   const evacuationCardModeRef = useRef(evacuationCardMode);
   const jalurEvakuasiListRef = useRef(jalurEvakuasiList);
+  const jalurPipaGasListRef = useRef(jalurPipaGasList);
   const globalPlotingScaleRef = useRef(globalPlotingScale);
   const globalEvacScaleRef = useRef(globalEvacScale);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
   const onPickPlotCoordRef = useRef(onPickPlotCoord);
   const onPickPlotingCoordRef = useRef(onPickPlotingCoord);
   const onPickEvacuationCoordRef = useRef(onPickEvacuationCoord);
+  const onPickGasPointRef = useRef(onPickGasPoint);
   const onMovePlotingItemCoordRef = useRef(onMovePlotingItemCoord);
   const onEditPlotingItemRef = useRef(onEditPlotingItem);
   const onDeletePlotingItemRef = useRef(onDeletePlotingItem);
@@ -359,6 +382,8 @@ export default function AdminRiskMap({
   const onSwapCardSideJalurRef = useRef(onSwapCardSideJalur);
   const onDeleteJalurEvakuasiRef = useRef(onDeleteJalurEvakuasi);
   const onResizeJalurEvakuasiRef = useRef(onResizeJalurEvakuasi);
+  const onEditJalurPipaGasRef = useRef(onEditJalurPipaGas);
+  const onDeleteJalurPipaGasRef = useRef(onDeleteJalurPipaGas);
   const onArrowScreenPointsChangeRef = useRef(onArrowScreenPointsChange);
   const onMapViewChangeRef = useRef(onMapViewChange);
   const onEditRujukanRef = useRef(onEditRujukan);
@@ -371,15 +396,18 @@ export default function AdminRiskMap({
   isPlottingRujukanRef.current = isPlottingRujukan;
   isPlottingKegiatanItemRef.current = isPlottingKegiatanItem;
   isPickingEvacuationRef.current = isPickingEvacuation;
+  isDrawingGasPipelineRef.current = isDrawingGasPipeline;
   movingPlotingItemIdRef.current = movingPlotingItemId;
   evacuationCardModeRef.current = evacuationCardMode;
   jalurEvakuasiListRef.current = jalurEvakuasiList;
+  jalurPipaGasListRef.current = jalurPipaGasList;
   globalPlotingScaleRef.current = globalPlotingScale;
   globalEvacScaleRef.current = globalEvacScale;
   onPickRadarCoordRef.current = onPickRadarCoord;
   onPickPlotCoordRef.current = onPickPlotCoord;
   onPickPlotingCoordRef.current = onPickPlotingCoord;
   onPickEvacuationCoordRef.current = onPickEvacuationCoord;
+  onPickGasPointRef.current = onPickGasPoint;
   onMovePlotingItemCoordRef.current = onMovePlotingItemCoord;
   onEditPlotingItemRef.current = onEditPlotingItem;
   onDeletePlotingItemRef.current = onDeletePlotingItem;
@@ -390,6 +418,8 @@ export default function AdminRiskMap({
   onSwapCardSideJalurRef.current = onSwapCardSideJalur;
   onDeleteJalurEvakuasiRef.current = onDeleteJalurEvakuasi;
   onResizeJalurEvakuasiRef.current = onResizeJalurEvakuasi;
+  onEditJalurPipaGasRef.current = onEditJalurPipaGas;
+  onDeleteJalurPipaGasRef.current = onDeleteJalurPipaGas;
   onArrowScreenPointsChangeRef.current = onArrowScreenPointsChange;
   onMapViewChangeRef.current = onMapViewChange;
   onEditRujukanRef.current = onEditRujukan;
@@ -477,7 +507,9 @@ export default function AdminRiskMap({
     };
 
     map.on("click", (e) => {
-      if (isPickingEvacuationRef.current) {
+      if (isDrawingGasPipelineRef.current) {
+        onPickGasPointRef.current(e.lngLat.lat, e.lngLat.lng);
+      } else if (isPickingEvacuationRef.current) {
         onPickEvacuationCoordRef.current(e.lngLat.lat, e.lngLat.lng);
       } else if (isPickingRadarRef.current) {
         onPickRadarCoordRef.current(e.lngLat.lat, e.lngLat.lng);
@@ -716,6 +748,229 @@ export default function AdminRiskMap({
             "line-color": ["coalesce", ["get", "_color"], "#0EA5E9"],
             "line-width": 4.5,
             "line-opacity": 0.98,
+          },
+        });
+      }
+
+      // Jalur Pipa Gas Source + Layers (Tekanan Tinggi / Menengah / Rendah + Draft Gambar)
+      if (!map.getSource("gas-pipeline-source")) {
+        map.addSource("gas-pipeline-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-low",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "rendah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#27272A",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 5.2, 17, 7.2],
+            "line-opacity": 0.9,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-med",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "menengah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#18181B",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4.5, 14, 6.8, 17, 9.2],
+            "line-opacity": 0.95,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-high",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "tinggi"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#000000",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5.8, 14, 8.8, 17, 12],
+            "line-opacity": 0.98,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-low",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "rendah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#FDE047",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.8, 14, 2.8, 17, 4],
+            "line-opacity": 0.95,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-med",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "menengah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#F59E0B",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.3, 14, 3.6, 17, 5],
+            "line-opacity": 0.98,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-high",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "tinggi"],
+          layout: { "line-cap": "butt", "line-join": "round" },
+          paint: {
+            "line-color": "#FACC15",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 4.6, 17, 6.4],
+            "line-dasharray": [2.2, 1.4],
+            "line-opacity": 1,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-label",
+          type: "symbol",
+          source: "gas-pipeline-source",
+          minzoom: 13.5,
+          layout: {
+            "symbol-placement": "line",
+            "text-field": ["get", "nama_jalur"],
+            "text-size": 10.5,
+            "text-max-angle": 45,
+          },
+          paint: {
+            "text-color": "#FEF08A",
+            "text-halo-color": "#090D14",
+            "text-halo-width": 1.6,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-hit",
+          type: "line",
+          source: "gas-pipeline-source",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#000000",
+            "line-width": 18,
+            "line-opacity": 0.01,
+          },
+        });
+
+        map.on("click", "gas-pipeline-hit", (e) => {
+          if (
+            isPickingRadarRef.current ||
+            isPlottingRujukanRef.current ||
+            isPlottingKegiatanItemRef.current ||
+            isPickingEvacuationRef.current ||
+            isDrawingGasPipelineRef.current ||
+            movingPlotingItemIdRef.current
+          ) {
+            return;
+          }
+          const id = String(e.features?.[0]?.properties?.id ?? "");
+          const pipa = jalurPipaGasListRef.current.find((g) => g.id === id);
+          if (!pipa) return;
+
+          const meta = getGasPressureMeta(pipa.tekanan);
+          const coords = normalizeCoordinatesList(pipa.coordinates);
+          const lengthText = formatPipelineLength(coords);
+
+          const popupEl = document.createElement("div");
+          popupEl.style.cssText =
+            "min-width:235px;max-width:295px;font-size:12px;color:#18181b;line-height:1.45;";
+          popupEl.innerHTML = `
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap;">
+              <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;color:${meta.badgeText};background:${meta.badgeBg};border:1px solid ${meta.color};">
+                PIPA GAS • ${escapeHtml(meta.label)}
+              </span>
+            </div>
+            <div style="font-weight:800;font-size:13.5px;color:#09090b;">${escapeHtml(pipa.nama_jalur)}</div>
+            <div style="margin-top:6px;padding:6px 8px;border-radius:7px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11.5px;color:#334155;">
+              <div><b>Operator:</b> ${escapeHtml(pipa.operator || "—")}</div>
+              <div><b>Tekanan:</b> ${escapeHtml(meta.label)}</div>
+              <div><b>Diameter:</b> ${escapeHtml(pipa.diameter || "—")}</div>
+              <div><b>Panjang Terpetakan:</b> ${escapeHtml(lengthText)}</div>
+            </div>
+            ${
+              pipa.keterangan
+                ? `<div style="margin-top:6px;padding:5px 7px;border-radius:6px;background:#fefce8;border:1px solid #fef08a;color:#713f12;font-size:11px;">${escapeHtml(pipa.keterangan)}</div>`
+                : ""
+            }
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+              <button type="button" data-gas="edit" style="padding:5px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
+              <button type="button" data-gas="delete" style="padding:5px 8px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer;">Hapus</button>
+            </div>
+          `;
+
+          const popup = new maplibregl.Popup({ offset: 10 })
+            .setLngLat(e.lngLat)
+            .setDOMContent(popupEl)
+            .addTo(map);
+
+          popupEl.querySelector('[data-gas="edit"]')?.addEventListener("click", () => {
+            popup.remove();
+            onEditJalurPipaGasRef.current(pipa);
+          });
+          popupEl.querySelector('[data-gas="delete"]')?.addEventListener("click", () => {
+            popup.remove();
+            onDeleteJalurPipaGasRef.current(pipa);
+          });
+        });
+
+        map.on("mouseenter", "gas-pipeline-hit", () => {
+          if (
+            !isPickingRadarRef.current &&
+            !isPlottingRujukanRef.current &&
+            !isPlottingKegiatanItemRef.current &&
+            !isPickingEvacuationRef.current &&
+            !isDrawingGasPipelineRef.current
+          ) {
+            map.getCanvas().style.cursor = "pointer";
+          }
+        });
+        map.on("mouseleave", "gas-pipeline-hit", () => {
+          if (
+            !isPickingRadarRef.current &&
+            !isPlottingRujukanRef.current &&
+            !isPlottingKegiatanItemRef.current &&
+            !isPickingEvacuationRef.current &&
+            !isDrawingGasPipelineRef.current
+          ) {
+            map.getCanvas().style.cursor = "";
+          }
+        });
+      }
+
+      if (!map.getSource("draft-gas-pipeline-source")) {
+        map.addSource("draft-gas-pipeline-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "draft-gas-pipeline-line",
+          type: "line",
+          source: "draft-gas-pipeline-source",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: {
+            "line-color": "#FACC15",
+            "line-width": 4,
+            "line-dasharray": [2, 1.2],
+          },
+        });
+        map.addLayer({
+          id: "draft-gas-pipeline-points",
+          type: "circle",
+          source: "draft-gas-pipeline-source",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: {
+            "circle-radius": 6.5,
+            "circle-color": "#FACC15",
+            "circle-stroke-color": "#000000",
+            "circle-stroke-width": 2.5,
           },
         });
       }
@@ -1210,13 +1465,15 @@ export default function AdminRiskMap({
     }
 
     if (!map.getLayer("traffic-flow-layer")) {
-      const beforeLayerId = map.getLayer("officer-route-line")
-        ? "officer-route-line"
-        : map.getLayer("active-route-casing")
-          ? "active-route-casing"
-          : map.getLayer("titik-rujukan-icon")
-            ? "titik-rujukan-icon"
-            : undefined;
+      const beforeLayerId = map.getLayer("gas-pipeline-casing-low")
+        ? "gas-pipeline-casing-low"
+        : map.getLayer("officer-route-line")
+          ? "officer-route-line"
+          : map.getLayer("active-route-casing")
+            ? "active-route-casing"
+            : map.getLayer("titik-rujukan-icon")
+              ? "titik-rujukan-icon"
+              : undefined;
 
       map.addLayer(
         {
@@ -2233,6 +2490,82 @@ export default function AdminRiskMap({
     return () => cancelAnimationFrame(raf);
   }, [evacuationCardMode, jalurEvakuasiList, styleRevision]);
 
+  // Sync Layer Jalur Pipa Gas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("gas-pipeline-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!showGasPipelineLayer) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    const features = jalurPipaGasList
+      .map((pipa) => {
+        const coords = normalizeCoordinatesList(pipa.coordinates);
+        if (coords.length < 2) return null;
+        return {
+          type: "Feature" as const,
+          geometry: {
+            type: "LineString" as const,
+            coordinates: coords,
+          },
+          properties: {
+            id: pipa.id,
+            nama_jalur: pipa.nama_jalur,
+            operator: pipa.operator ?? "",
+            tekanan: pipa.tekanan,
+            diameter: pipa.diameter ?? "",
+            keterangan: pipa.keterangan ?? "",
+          },
+        };
+      })
+      .filter((f): f is NonNullable<typeof f> => f !== null);
+
+    src.setData({ type: "FeatureCollection", features });
+  }, [jalurPipaGasList, showGasPipelineLayer, styleRevision]);
+
+  // Sync Draft Gambar Manual Jalur Pipa Gas
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("draft-gas-pipeline-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!isDrawingGasPipeline || draftGasPoints.length === 0) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    const features: Array<{
+      type: "Feature";
+      geometry:
+        | { type: "Point"; coordinates: [number, number] }
+        | { type: "LineString"; coordinates: [number, number][] };
+      properties: Record<string, unknown>;
+    }> = draftGasPoints.map((pt, idx) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: pt },
+      properties: { index: idx },
+    }));
+
+    if (draftGasPoints.length >= 2) {
+      features.push({
+        type: "Feature",
+        geometry: { type: "LineString", coordinates: draftGasPoints },
+        properties: {},
+      });
+    }
+
+    src.setData({ type: "FeatureCollection", features });
+  }, [isDrawingGasPipeline, draftGasPoints, styleRevision]);
+
   return (
     <div
       className={`relative h-full w-full ${
@@ -2240,6 +2573,7 @@ export default function AdminRiskMap({
         isPlottingRujukan ||
         isPlottingKegiatanItem ||
         Boolean(isPickingEvacuation) ||
+        isDrawingGasPipeline ||
         Boolean(movingPlotingItemId)
           ? "cursor-crosshair"
           : ""

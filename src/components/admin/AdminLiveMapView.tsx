@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Eye,
   Flag,
+  Flame,
   Gauge,
   Globe,
   Layers,
@@ -34,6 +35,8 @@ import {
   Search,
   TrafficCone,
   Trash2,
+  Undo2,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -56,6 +59,14 @@ import {
 } from "@/components/maps/plotingMarker";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
 import { normalizeManualRsList } from "@/lib/geo/evacuationGeometry";
+import {
+  formatPipelineLength,
+  getGasPressureMeta,
+  getPipelineMidpointLngLat,
+  normalizeCoordinatesList,
+  parseGasPipelineFile,
+  type ParsedGasPipelineDraft,
+} from "@/lib/geo/gasPipelineParser";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import {
   buildGoogleMapsDirectionsUrl,
@@ -64,12 +75,14 @@ import {
 import type {
   EvacuationHospitalManualItem,
   JalurEvakuasi,
+  JalurPipaGas,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
   PlotingItem,
   PlotingItemTipe,
   PosisiKartuEvakuasi,
+  TekananPipaGas,
   TitikRujukan,
   TitikRujukanKategori,
 } from "@/types/database";
@@ -112,6 +125,7 @@ export default function AdminLiveMapView() {
     kegiatanPlotingList,
     plotingItems,
     jalurEvakuasiList,
+    jalurPipaGasList,
     nowMs,
     requestingLocId,
     requestOfficerLocation,
@@ -130,13 +144,17 @@ export default function AdminLiveMapView() {
     createJalurEvakuasi,
     updateJalurEvakuasi,
     deleteJalurEvakuasi,
+    createJalurPipaGas,
+    createBulkJalurPipaGas,
+    updateJalurPipaGas,
+    deleteJalurPipaGas,
     syncRsDinkes,
   } = useAdminData();
 
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<"petugas" | "ploting" | "radar">(
-    "petugas"
-  );
+  const [drawerTab, setDrawerTab] = useState<
+    "petugas" | "ploting" | "radar" | "pipa"
+  >("petugas");
   const [searchQuery, setSearchQuery] = useState("");
   const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
 
@@ -148,6 +166,7 @@ export default function AdminLiveMapView() {
   const [showClinicLayer, setShowClinicLayer] = useState(false);
   const [showPlotingLayer, setShowPlotingLayer] = useState(true);
   const [showEvacuationLayer, setShowEvacuationLayer] = useState(true);
+  const [showGasPipelineLayer, setShowGasPipelineLayer] = useState(false);
   const [evacuationCardMode, setEvacuationCardMode] = useState(false);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
@@ -156,6 +175,48 @@ export default function AdminLiveMapView() {
     delta: number;
     seq: number;
   } | null>(null);
+
+  // Modul Jalur Pipa Gas State
+  const [gasPickerOpen, setGasPickerOpen] = useState(false);
+  const [isDrawingGasPipeline, setIsDrawingGasPipeline] = useState(false);
+  const [draftGasPoints, setDraftGasPoints] = useState<[number, number][]>([]);
+  const [gasModalOpen, setGasModalOpen] = useState(false);
+  const [editingGasPipeline, setEditingGasPipeline] =
+    useState<JalurPipaGas | null>(null);
+  const [savingGas, setSavingGas] = useState(false);
+  const [gasError, setGasError] = useState<string | null>(null);
+  const [gasForm, setGasForm] = useState<{
+    nama_jalur: string;
+    operator: string;
+    tekanan: TekananPipaGas;
+    diameter: string;
+    keterangan: string;
+    coordinates: [number, number][];
+  }>({
+    nama_jalur: "",
+    operator: "PGN",
+    tekanan: "menengah",
+    diameter: "",
+    keterangan: "",
+    coordinates: [],
+  });
+  const [gasImportModalOpen, setGasImportModalOpen] = useState(false);
+  const [importingGas, setImportingGas] = useState(false);
+  const [gasImportError, setGasImportError] = useState<string | null>(null);
+  const [gasImportSuccess, setGasImportSuccess] = useState<string | null>(null);
+  const [gasImportFileName, setGasImportFileName] = useState("");
+  const [gasImportParsed, setGasImportParsed] = useState<
+    ParsedGasPipelineDraft[]
+  >([]);
+  const [gasImportDefaults, setGasImportDefaults] = useState<{
+    operator: string;
+    tekanan: TekananPipaGas;
+    diameter: string;
+  }>({
+    operator: "PGN",
+    tekanan: "menengah",
+    diameter: "",
+  });
 
   const mapViewportRef = useRef({
     lat: JAKARTA_CENTER[0],
@@ -1148,6 +1209,210 @@ export default function AdminLiveMapView() {
     }
   };
 
+  // --- Handlers Jalur Pipa Gas ---
+  const handleStartDrawGasPipeline = () => {
+    setIsPickingRadar(false);
+    setIsPlottingRujukan(false);
+    setActivePlotingType(null);
+    setPlotPickerOpen(false);
+    setMovingPlotingItemId(null);
+    setIsPickingEvacuation(null);
+    setDraftEvacStart(null);
+    setGasPickerOpen(false);
+    setShowGasPipelineLayer(true);
+    setDraftGasPoints([]);
+    setIsDrawingGasPipeline(true);
+  };
+
+  const handlePickGasPoint = (lat: number, lng: number) => {
+    setDraftGasPoints((prev) => [
+      ...prev,
+      [Number(lng.toFixed(6)), Number(lat.toFixed(6))],
+    ]);
+  };
+
+  const handleFinishDrawGasPipeline = () => {
+    if (draftGasPoints.length < 2) return;
+    setEditingGasPipeline(null);
+    setGasError(null);
+    setGasForm({
+      nama_jalur: "",
+      operator: "PGN",
+      tekanan: "menengah",
+      diameter: "",
+      keterangan: "",
+      coordinates: draftGasPoints,
+    });
+    setIsDrawingGasPipeline(false);
+    setDraftGasPoints([]);
+    setGasModalOpen(true);
+  };
+
+  const handleEditJalurPipaGas = (pipa: JalurPipaGas) => {
+    setEditingGasPipeline(pipa);
+    setGasError(null);
+    setGasForm({
+      nama_jalur: pipa.nama_jalur,
+      operator: pipa.operator ?? "",
+      tekanan: pipa.tekanan,
+      diameter: pipa.diameter ?? "",
+      keterangan: pipa.keterangan ?? "",
+      coordinates: normalizeCoordinatesList(pipa.coordinates),
+    });
+    setGasModalOpen(true);
+  };
+
+  const handleDeleteJalurPipaGas = async (pipa: JalurPipaGas) => {
+    if (!window.confirm(`Hapus jalur pipa gas "${pipa.nama_jalur}"?`)) return;
+    try {
+      await deleteJalurPipaGas(pipa.id);
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal menghapus jalur pipa gas."
+      );
+    }
+  };
+
+  const handleFocusGasPipeline = (pipa: JalurPipaGas) => {
+    const coords = normalizeCoordinatesList(pipa.coordinates);
+    const mid = getPipelineMidpointLngLat(coords);
+    if (!mid) return;
+    setShowGasPipelineLayer(true);
+    setFlyTarget({
+      lat: mid[1],
+      lng: mid[0],
+      zoom: 15.5,
+      seq: Date.now(),
+    });
+  };
+
+  const handleSaveGasForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!gasForm.nama_jalur.trim()) {
+      setGasError("Nama jalur pipa gas wajib diisi.");
+      return;
+    }
+    if (gasForm.coordinates.length < 2) {
+      setGasError("Jalur pipa gas harus memiliki minimal 2 titik koordinat.");
+      return;
+    }
+
+    setSavingGas(true);
+    setGasError(null);
+    try {
+      const payload = {
+        nama_jalur: gasForm.nama_jalur.trim(),
+        operator: gasForm.operator.trim() || null,
+        tekanan: gasForm.tekanan,
+        diameter: gasForm.diameter.trim() || null,
+        keterangan: gasForm.keterangan.trim() || null,
+        coordinates: gasForm.coordinates,
+      };
+      if (editingGasPipeline) {
+        await updateJalurPipaGas(editingGasPipeline.id, payload);
+      } else {
+        await createJalurPipaGas(payload);
+      }
+      setShowGasPipelineLayer(true);
+      setGasModalOpen(false);
+    } catch (err) {
+      setGasError(
+        err instanceof Error ? err.message : "Gagal menyimpan jalur pipa gas."
+      );
+    } finally {
+      setSavingGas(false);
+    }
+  };
+
+  const handleOpenGasImportModal = () => {
+    setGasPickerOpen(false);
+    setIsDrawingGasPipeline(false);
+    setDraftGasPoints([]);
+    setGasImportError(null);
+    setGasImportSuccess(null);
+    setGasImportFileName("");
+    setGasImportParsed([]);
+    setGasImportModalOpen(true);
+  };
+
+  const handleGasFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setGasImportError(null);
+    setGasImportSuccess(null);
+    setGasImportFileName(file.name);
+    try {
+      const text = await file.text();
+      const parsed = parseGasPipelineFile(file.name, text);
+      if (parsed.length === 0) {
+        setGasImportParsed([]);
+        setGasImportError(
+          "Tidak ditemukan fitur LineString / MultiLineString valid (minimal 2 koordinat) dalam file tersebut."
+        );
+        return;
+      }
+      setGasImportParsed(parsed);
+    } catch (err) {
+      setGasImportParsed([]);
+      setGasImportError(
+        err instanceof Error
+          ? err.message
+          : "Gagal membaca file GeoJSON / KML."
+      );
+    }
+  };
+
+  const handleBulkImportGasSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (gasImportParsed.length === 0) {
+      setGasImportError("Pilih file .geojson atau .kml terlebih dahulu.");
+      return;
+    }
+
+    setImportingGas(true);
+    setGasImportError(null);
+    setGasImportSuccess(null);
+    try {
+      const inputs = gasImportParsed.map((item) => ({
+        nama_jalur: item.nama_jalur,
+        operator: item.operator ?? (gasImportDefaults.operator.trim() || null),
+        tekanan: item.tekanan ?? gasImportDefaults.tekanan,
+        diameter: item.diameter ?? (gasImportDefaults.diameter.trim() || null),
+        keterangan: item.keterangan,
+        coordinates: item.coordinates,
+      }));
+      const inserted = await createBulkJalurPipaGas(inputs);
+      setShowGasPipelineLayer(true);
+      const firstMid = getPipelineMidpointLngLat(
+        inserted[0]?.coordinates ?? gasImportParsed[0].coordinates
+      );
+      if (firstMid) {
+        setFlyTarget({
+          lat: firstMid[1],
+          lng: firstMid[0],
+          zoom: 14,
+          seq: Date.now(),
+        });
+      }
+      setGasImportSuccess(
+        `Berhasil mengimpor ${inserted.length} jalur pipa gas ke Supabase.`
+      );
+      setGasImportModalOpen(false);
+      setDrawerOpen(true);
+      setDrawerTab("pipa");
+    } catch (err) {
+      setGasImportError(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengimpor jalur pipa gas."
+      );
+    } finally {
+      setImportingGas(false);
+    }
+  };
+
   return (
     <div
       ref={exportRootRef}
@@ -1160,6 +1425,7 @@ export default function AdminLiveMapView() {
         titikRujukan={titikRujukan}
         plotingItems={activePlotingItems}
         jalurEvakuasiList={activeJalurEvakuasi}
+        jalurPipaGasList={jalurPipaGasList}
         showRiskLayer={showRiskLayer}
         showRadarLayer={showRadarLayer}
         showGovHospitalLayer={showGovHospitalLayer}
@@ -1167,6 +1433,7 @@ export default function AdminLiveMapView() {
         showClinicLayer={showClinicLayer}
         showPlotingLayer={showPlotingLayer}
         showEvacuationLayer={showEvacuationLayer}
+        showGasPipelineLayer={showGasPipelineLayer}
         evacuationCardMode={evacuationCardMode}
         globalPlotingScale={globalPlotingScale}
         globalEvacScale={globalEvacScale}
@@ -1180,6 +1447,8 @@ export default function AdminLiveMapView() {
         isPlottingRujukan={isPlottingRujukan}
         isPlottingKegiatanItem={activePlotingType !== null}
         isPickingEvacuation={isPickingEvacuation}
+        isDrawingGasPipeline={isDrawingGasPipeline}
+        draftGasPoints={draftGasPoints}
         draftEvacuationStart={draftEvacStart}
         movingPlotingItemId={movingPlotingItemId}
         draftRadar={draftRadar}
@@ -1198,6 +1467,7 @@ export default function AdminLiveMapView() {
         onPickPlotCoord={handlePickPlotCoord}
         onPickPlotingCoord={handlePickPlotingCoord}
         onPickEvacuationCoord={handlePickEvacuationCoord}
+        onPickGasPoint={handlePickGasPoint}
         onMovePlotingItemCoord={(id, lat, lng) =>
           void handleMovePlotingItemCoord(id, lat, lng)
         }
@@ -1214,6 +1484,8 @@ export default function AdminLiveMapView() {
         onResizeJalurEvakuasi={(jalur, delta) =>
           void handleResizeJalurEvakuasi(jalur, delta)
         }
+        onEditJalurPipaGas={handleEditJalurPipaGas}
+        onDeleteJalurPipaGas={(pipa) => void handleDeleteJalurPipaGas(pipa)}
         onArrowScreenPointsChange={setArrowScreenPoints}
         onEditRujukan={handleEditRujukan}
         onDeleteRujukan={(item) => void handleDeleteRujukan(item)}
@@ -1364,12 +1636,49 @@ export default function AdminLiveMapView() {
               </button>
             </div>
           )}
+          {isDrawingGasPipeline && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-yellow-500/70 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-yellow-200 shadow-xl">
+              <Flame className="h-3.5 w-3.5 shrink-0 text-yellow-400" />
+              <span>
+                Klik peta sepanjang jalur pipa gas (
+                <b className="text-white">{draftGasPoints.length} titik</b>)
+              </span>
+              <button
+                type="button"
+                disabled={draftGasPoints.length === 0}
+                onClick={() => setDraftGasPoints((prev) => prev.slice(0, -1))}
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-[10.5px] text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                disabled={draftGasPoints.length < 2}
+                onClick={handleFinishDrawGasPipeline}
+                className="cursor-pointer rounded bg-yellow-400 px-2.5 py-0.5 text-[10.5px] font-bold text-zinc-950 hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                Simpan Jalur
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsDrawingGasPipeline(false);
+                  setDraftGasPoints([]);
+                }}
+                className="cursor-pointer rounded bg-zinc-800 px-2 py-0.5 text-[10.5px] text-zinc-200 hover:bg-zinc-700"
+              >
+                Batal
+              </button>
+            </div>
+          )}
           {!drawerOpen &&
             activeKegiatan &&
             !isPickingRadar &&
             !isPlottingRujukan &&
             !activePlotingType &&
             !isPickingEvacuation &&
+            !isDrawingGasPipeline &&
             !movingPlotingItemId && (
               <div className="flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-[#0d1118]/95 px-2.5 py-1.5 text-[11px] shadow-xl">
                 <button
@@ -1402,7 +1711,7 @@ export default function AdminLiveMapView() {
       {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar (2 Baris Rapi, Anti-Menciut) */}
       {!briefingMode && !evacuationCardMode && (
         <div className="no-print no-export panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
-          {/* Baris 1: Layer, Ploting & Evakuasi */}
+          {/* Baris 1: Layer, Ploting, Evakuasi & Pipa Gas */}
           <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
             <button
               type="button"
@@ -1495,6 +1804,19 @@ export default function AdminLiveMapView() {
             </button>
             <button
               type="button"
+              onClick={() => setShowGasPipelineLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showGasPipelineLayer
+                  ? "bg-yellow-500/20 text-yellow-300 ring-1 ring-yellow-500/40"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan Layer Jalur Pipa Gas"
+            >
+              <Flame className="h-3.5 w-3.5 shrink-0" />
+              <span>Pipa Gas</span>
+            </button>
+            <button
+              type="button"
               onClick={handleToggleTraffic}
               className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                 showTraffic
@@ -1519,6 +1841,9 @@ export default function AdminLiveMapView() {
                 } else {
                   setIsPickingEvacuation(null);
                   setDraftEvacStart(null);
+                  setIsDrawingGasPipeline(false);
+                  setDraftGasPoints([]);
+                  setGasPickerOpen(false);
                   setPlotPickerOpen((v) => !v);
                 }
               }}
@@ -1538,7 +1863,12 @@ export default function AdminLiveMapView() {
 
             <button
               type="button"
-              onClick={handleStartPickEvacuation}
+              onClick={() => {
+                setGasPickerOpen(false);
+                setIsDrawingGasPipeline(false);
+                setDraftGasPoints([]);
+                handleStartPickEvacuation();
+              }}
               className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
                 isPickingEvacuation
                   ? "bg-rose-500 text-white"
@@ -1555,10 +1885,42 @@ export default function AdminLiveMapView() {
             <button
               type="button"
               onClick={() => {
+                if (isDrawingGasPipeline) {
+                  setIsDrawingGasPipeline(false);
+                  setDraftGasPoints([]);
+                  setGasPickerOpen(false);
+                } else {
+                  setPlotPickerOpen(false);
+                  setActivePlotingType(null);
+                  setIsPlottingRujukan(false);
+                  setIsPickingEvacuation(null);
+                  setDraftEvacStart(null);
+                  setGasPickerOpen((v) => !v);
+                }
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                gasPickerOpen || isDrawingGasPipeline
+                  ? "bg-yellow-400 text-zinc-950"
+                  : "bg-yellow-500/15 text-yellow-300 hover:bg-yellow-500/25"
+              }`}
+              title="Gambar jalur pipa gas di peta atau import file GeoJSON/KML"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isDrawingGasPipeline ? "Batal Pipa Gas" : "Jalur Pipa Gas"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 setIsPickingRadar(false);
                 setIsPlottingRujukan(false);
                 setActivePlotingType(null);
                 setPlotPickerOpen(false);
+                setGasPickerOpen(false);
+                setIsDrawingGasPipeline(false);
+                setDraftGasPoints([]);
                 setIsPickingEvacuation(null);
                 setDraftEvacStart(null);
                 setDrawerOpen(false);
@@ -1815,6 +2177,44 @@ export default function AdminLiveMapView() {
             </div>
           </div>
         )}
+
+        {/* Pemilih Metode Input Jalur Pipa Gas */}
+        {gasPickerOpen && (
+          <div className="panel-enter max-w-full rounded-xl border border-yellow-500/40 bg-[#0d1118]/95 p-2.5 shadow-2xl">
+            <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1.5 font-bold text-yellow-300">
+                <Flame className="h-3.5 w-3.5" />
+                <span>Tambah Jalur Pipa Gas</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setGasPickerOpen(false)}
+                className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
+                aria-label="Tutup menu pipa gas"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={handleStartDrawGasPipeline}
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-yellow-500/50 bg-yellow-400 px-3 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-yellow-300"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Gambar Manual di Peta</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenGasImportModal}
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span>Import GeoJSON / KML</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
       )}
 
@@ -1824,49 +2224,63 @@ export default function AdminLiveMapView() {
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"
-            className="grid grid-cols-3 gap-1.5 border-b border-zinc-800 p-2.5"
+            className="grid grid-cols-4 gap-1 border-b border-zinc-800 p-2"
           >
             <button
               type="button"
               role="tab"
               aria-selected={drawerTab === "petugas"}
               onClick={() => setDrawerTab("petugas")}
-              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[10.5px] font-semibold ${
                 drawerTab === "petugas"
                   ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                   : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
               }`}
             >
-              <Users className="h-3.5 w-3.5 shrink-0" />
-              <span>Petugas ({onlineOfficers.length})</span>
+              <Users className="h-3 w-3 shrink-0" />
+              <span>Petugas</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={drawerTab === "ploting"}
               onClick={() => setDrawerTab("ploting")}
-              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[10.5px] font-semibold ${
                 drawerTab === "ploting"
                   ? "border border-teal-500/40 bg-teal-500/15 text-teal-300"
                   : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
               }`}
             >
-              <Flag className="h-3.5 w-3.5 shrink-0" />
-              <span>Ploting ({activePlotingItems.length})</span>
+              <Flag className="h-3 w-3 shrink-0" />
+              <span>Ploting</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={drawerTab === "radar"}
               onClick={() => setDrawerTab("radar")}
-              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[11px] font-semibold ${
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[10.5px] font-semibold ${
                 drawerTab === "radar"
                   ? "border border-amber-500/40 bg-amber-500/15 text-amber-300"
                   : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
               }`}
             >
-              <Radar className="h-3.5 w-3.5 shrink-0" />
-              <span>Radar ({radarZones.length})</span>
+              <Radar className="h-3 w-3 shrink-0" />
+              <span>Radar</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={drawerTab === "pipa"}
+              onClick={() => setDrawerTab("pipa")}
+              className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl py-2 text-[10.5px] font-semibold ${
+                drawerTab === "pipa"
+                  ? "border border-yellow-500/40 bg-yellow-500/15 text-yellow-300"
+                  : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+              }`}
+            >
+              <Flame className="h-3 w-3 shrink-0" />
+              <span>Pipa ({jalurPipaGasList.length})</span>
             </button>
           </div>
 
@@ -2724,6 +3138,115 @@ export default function AdminLiveMapView() {
                 </div>
               </div>
             )}
+
+            {drawerTab === "pipa" && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleStartDrawGasPipeline}
+                    className="btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl bg-yellow-400 py-2 text-[11px] font-bold text-zinc-950 hover:bg-yellow-300"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>Gambar di Peta</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenGasImportModal}
+                    className="btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-amber-500/40 bg-amber-500/15 py-2 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Import File</span>
+                  </button>
+                </div>
+
+                {!showGasPipelineLayer && (
+                  <button
+                    type="button"
+                    onClick={() => setShowGasPipelineLayer(true)}
+                    className="w-full cursor-pointer rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-3 py-2 text-left text-[11px] font-semibold text-yellow-200 hover:bg-yellow-500/20"
+                  >
+                    Layer <b>Pipa Gas</b> sedang OFF — klik di sini untuk menampilkannya di peta.
+                  </button>
+                )}
+
+                {gasImportSuccess && (
+                  <div className="flex items-start justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-300">
+                    <span>{gasImportSuccess}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGasImportSuccess(null)}
+                      className="cursor-pointer text-zinc-400 hover:text-white"
+                      aria-label="Tutup pesan impor"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
+
+                {jalurPipaGasList.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-800 bg-[#0b0e14] p-4 text-center text-xs text-zinc-400">
+                    Belum ada jalur pipa gas terpetakan. Gambar manual di peta atau import file <b>.geojson / .kml</b>.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {jalurPipaGasList.map((pipa) => {
+                      const meta = getGasPressureMeta(pipa.tekanan);
+                      const coords = normalizeCoordinatesList(pipa.coordinates);
+                      return (
+                        <div
+                          key={pipa.id}
+                          className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-black"
+                                  style={{ backgroundColor: meta.color }}
+                                />
+                                <span className="truncate font-bold text-zinc-100">
+                                  {pipa.nama_jalur}
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[10.5px] text-zinc-400">
+                                {meta.label}
+                                {pipa.operator ? ` • ${pipa.operator}` : ""}
+                                {pipa.diameter ? ` • ${pipa.diameter}` : ""}
+                                {` • ${formatPipelineLength(coords)}`}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-2 grid grid-cols-3 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleFocusGasPipeline(pipa)}
+                              className="cursor-pointer rounded-lg border border-sky-500/40 bg-sky-500/10 py-1 text-[10.5px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                            >
+                              Fokus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEditJalurPipaGas(pipa)}
+                              className="cursor-pointer rounded-lg border border-zinc-700 bg-zinc-900 py-1 text-[10.5px] font-semibold text-zinc-200 hover:bg-zinc-800"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteJalurPipaGas(pipa)}
+                              className="cursor-pointer rounded-lg border border-red-500/40 bg-red-500/10 py-1 text-[10.5px] font-semibold text-red-300 hover:bg-red-500/20"
+                            >
+                              Hapus
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Footer Sinkronisasi Data RS Resmi Dinkes DKI */}
@@ -2772,31 +3295,58 @@ export default function AdminLiveMapView() {
         </aside>
       )}
 
-      {/* Legenda Mini Layer Lalu Lintas Real-Time */}
-      {!briefingMode && !evacuationCardMode && showTraffic && (
+      {/* Legenda Mini Layer Lalu Lintas & Pipa Gas */}
+      {!briefingMode && !evacuationCardMode && (showTraffic || showGasPipelineLayer) && (
         <div
-          className={`no-print no-export panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
+          className={`no-print no-export panel-enter absolute bottom-3 z-[395] flex flex-col gap-1.5 transition-all ${
             drawerOpen ? "left-2.5 sm:left-[23.75rem]" : "left-2.5"
           }`}
         >
-          <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-            <TrafficCone className="h-3 w-3 text-emerald-400" />
-            <span>Lalu Lintas</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-              Lancar
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-              Padat
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
-              Macet
-            </span>
-          </div>
+          {showGasPipelineLayer && (
+            <div className="rounded-xl border border-yellow-500/40 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-yellow-300">
+                <Flame className="h-3 w-3" />
+                <span>Pipa Gas ({jalurPipaGasList.length})</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-4 rounded border border-black bg-yellow-400" />
+                  Tinggi
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-4 rounded border border-zinc-900 bg-amber-500" />
+                  Menengah
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-4 rounded border border-zinc-800 bg-yellow-300" />
+                  Rendah
+                </span>
+              </div>
+            </div>
+          )}
+
+          {showTraffic && (
+            <div className="rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                <TrafficCone className="h-3 w-3 text-emerald-400" />
+                <span>Lalu Lintas</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  Lancar
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
+                  Padat
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full bg-red-500" />
+                  Macet
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -3795,6 +4345,360 @@ export default function AdminLiveMapView() {
                 : editingJalur
                   ? "Simpan Perubahan"
                   : "Simpan Panah"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Simpan / Edit Jalur Pipa Gas */}
+      <ModalShell
+        open={gasModalOpen}
+        onClose={() => setGasModalOpen(false)}
+        title={
+          editingGasPipeline
+            ? `Edit Pipa Gas: ${editingGasPipeline.nama_jalur}`
+            : "Simpan Jalur Pipa Gas"
+        }
+        subtitle="Digunakan untuk pemetaan jalur pipa gas berisiko kebocoran/kebakaran di peta SiagaGIS."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveGasForm} className="space-y-3 text-xs">
+          <div>
+            <label
+              htmlFor="gas-nama-jalur"
+              className="mb-1 block font-semibold text-zinc-300"
+            >
+              Nama Jalur Pipa *
+            </label>
+            <input
+              id="gas-nama-jalur"
+              name="nama_jalur"
+              type="text"
+              required
+              autoFocus
+              value={gasForm.nama_jalur}
+              onChange={(e) =>
+                setGasForm((p) => ({ ...p, nama_jalur: e.target.value }))
+              }
+              placeholder="Contoh: Pipa Transmisi PGN Jl. Sudirman"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-yellow-400 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label
+                htmlFor="gas-operator"
+                className="mb-1 block font-semibold text-zinc-300"
+              >
+                Operator
+              </label>
+              <input
+                id="gas-operator"
+                name="operator"
+                type="text"
+                list="gas-operator-presets"
+                value={gasForm.operator}
+                onChange={(e) =>
+                  setGasForm((p) => ({ ...p, operator: e.target.value }))
+                }
+                placeholder="PGN / Pertagas"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-yellow-400 focus:outline-none"
+              />
+              <datalist id="gas-operator-presets">
+                <option value="PGN" />
+                <option value="Pertagas" />
+                <option value="Lainnya" />
+              </datalist>
+            </div>
+            <div>
+              <label
+                htmlFor="gas-diameter"
+                className="mb-1 block font-semibold text-zinc-300"
+              >
+                Diameter Pipa
+              </label>
+              <input
+                id="gas-diameter"
+                name="diameter"
+                type="text"
+                value={gasForm.diameter}
+                onChange={(e) =>
+                  setGasForm((p) => ({ ...p, diameter: e.target.value }))
+                }
+                placeholder="Contoh: 16 inch"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-yellow-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <fieldset className="space-y-1.5">
+            <legend className="font-semibold text-zinc-300">
+              Tingkat Tekanan Pipa *
+            </legend>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(["tinggi", "menengah", "rendah"] as TekananPipaGas[]).map(
+                (lvl) => {
+                  const meta = getGasPressureMeta(lvl);
+                  const active = gasForm.tekanan === lvl;
+                  return (
+                    <label
+                      key={lvl}
+                      className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-bold transition ${
+                        active
+                          ? "border-yellow-400 bg-yellow-500/20 text-yellow-200"
+                          : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="tekanan"
+                        value={lvl}
+                        checked={active}
+                        onChange={() =>
+                          setGasForm((p) => ({ ...p, tekanan: lvl }))
+                        }
+                        className="sr-only"
+                      />
+                      <span
+                        className="h-2.5 w-2.5 rounded-full border border-black"
+                        style={{ backgroundColor: meta.color }}
+                      />
+                      <span>{meta.shortLabel}</span>
+                    </label>
+                  );
+                }
+              )}
+            </div>
+          </fieldset>
+
+          <div>
+            <label
+              htmlFor="gas-keterangan"
+              className="mb-1 block font-semibold text-zinc-300"
+            >
+              Keterangan (Opsional)
+            </label>
+            <textarea
+              id="gas-keterangan"
+              name="keterangan"
+              rows={2}
+              value={gasForm.keterangan}
+              onChange={(e) =>
+                setGasForm((p) => ({ ...p, keterangan: e.target.value }))
+              }
+              placeholder="Contoh: Jalur transmisi bawah tanah sisi barat jalan, katup blok terdekat di..."
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 placeholder:text-zinc-500 focus:border-yellow-400 focus:outline-none"
+            />
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-[11px] text-zinc-400">
+            Jumlah titik terpetakan:{" "}
+            <b className="font-mono text-yellow-300">
+              {gasForm.coordinates.length} titik
+            </b>{" "}
+            ({formatPipelineLength(gasForm.coordinates)})
+          </div>
+
+          {gasError && (
+            <div
+              role="status"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300"
+            >
+              {gasError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setGasModalOpen(false)}
+              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingGas}
+              className="btn-tactile cursor-pointer rounded-xl bg-yellow-400 px-4 py-2 font-bold text-zinc-950 hover:bg-yellow-300 disabled:opacity-50"
+            >
+              {savingGas
+                ? "Menyimpan..."
+                : editingGasPipeline
+                  ? "Simpan Perubahan"
+                  : "Simpan Pipa Gas"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Import Massal GeoJSON / KML Jalur Pipa Gas */}
+      <ModalShell
+        open={gasImportModalOpen}
+        onClose={() => setGasImportModalOpen(false)}
+        title="Import Jalur Pipa Gas (GeoJSON / KML)"
+        subtitle="Ekstrak seluruh fitur LineString / MultiLineString dari file peta instansi lalu masukkan massal ke Supabase."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleBulkImportGasSubmit} className="space-y-3 text-xs">
+          <div>
+            <label
+              htmlFor="gas-import-file"
+              className="mb-1.5 block font-semibold text-zinc-300"
+            >
+              Pilih File Peta (.geojson, .json, .kml) *
+            </label>
+            <input
+              id="gas-import-file"
+              name="gas_file"
+              type="file"
+              accept=".geojson,.json,.kml,application/geo+json,application/vnd.google-earth.kml+xml"
+              onChange={(e) => void handleGasFileSelected(e)}
+              className="block w-full cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-xs text-zinc-200 file:mr-3 file:cursor-pointer file:rounded-lg file:border-0 file:bg-yellow-400 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-zinc-950 hover:file:bg-yellow-300"
+            />
+            {gasImportFileName && (
+              <div className="mt-1 text-[11px] text-zinc-400">
+                File dipilih:{" "}
+                <span className="font-mono text-zinc-200">
+                  {gasImportFileName}
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <label
+                htmlFor="gas-import-operator"
+                className="mb-1 block font-semibold text-zinc-300"
+              >
+                Operator Default
+              </label>
+              <input
+                id="gas-import-operator"
+                name="default_operator"
+                type="text"
+                value={gasImportDefaults.operator}
+                onChange={(e) =>
+                  setGasImportDefaults((p) => ({
+                    ...p,
+                    operator: e.target.value,
+                  }))
+                }
+                placeholder="PGN"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 focus:border-yellow-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="gas-import-tekanan"
+                className="mb-1 block font-semibold text-zinc-300"
+              >
+                Tekanan Default
+              </label>
+              <select
+                id="gas-import-tekanan"
+                name="default_tekanan"
+                value={gasImportDefaults.tekanan}
+                onChange={(e) =>
+                  setGasImportDefaults((p) => ({
+                    ...p,
+                    tekanan: e.target.value as TekananPipaGas,
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 focus:border-yellow-400 focus:outline-none"
+              >
+                <option value="tinggi">Tinggi</option>
+                <option value="menengah">Menengah</option>
+                <option value="rendah">Rendah</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="gas-import-diameter"
+                className="mb-1 block font-semibold text-zinc-300"
+              >
+                Diameter Default
+              </label>
+              <input
+                id="gas-import-diameter"
+                name="default_diameter"
+                type="text"
+                value={gasImportDefaults.diameter}
+                onChange={(e) =>
+                  setGasImportDefaults((p) => ({
+                    ...p,
+                    diameter: e.target.value,
+                  }))
+                }
+                placeholder="16 inch"
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-2.5 py-2 text-zinc-100 focus:border-yellow-400 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {gasImportParsed.length > 0 && (
+            <div className="space-y-1.5 rounded-xl border border-yellow-500/30 bg-zinc-950/75 p-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-yellow-300">
+                  Pratinjau Jalur Terdeteksi
+                </span>
+                <span className="font-mono font-bold text-white">
+                  {gasImportParsed.length} jalur LineString
+                </span>
+              </div>
+              <div className="thin-scroll max-h-40 space-y-1 overflow-y-auto">
+                {gasImportParsed.slice(0, 8).map((item, idx) => (
+                  <div
+                    key={`preview-gas-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span className="truncate font-semibold text-zinc-100">
+                      {idx + 1}. {item.nama_jalur}
+                    </span>
+                    <span className="shrink-0 font-mono text-zinc-400">
+                      {item.coordinates.length} ttk •{" "}
+                      {formatPipelineLength(item.coordinates)}
+                    </span>
+                  </div>
+                ))}
+                {gasImportParsed.length > 8 && (
+                  <div className="pt-1 text-center text-[10.5px] text-zinc-400">
+                    + {gasImportParsed.length - 8} jalur lainnya...
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {gasImportError && (
+            <div
+              role="status"
+              className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300"
+            >
+              {gasImportError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setGasImportModalOpen(false)}
+              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={importingGas || gasImportParsed.length === 0}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-yellow-400 px-4 py-2 font-bold text-zinc-950 hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>
+                {importingGas
+                  ? "Mengimpor..."
+                  : `Import ${gasImportParsed.length || 0} Jalur`}
+              </span>
             </button>
           </div>
         </form>

@@ -4,6 +4,7 @@ import { getSupabaseEnv } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import type {
   JalurEvakuasi,
+  JalurPipaGas,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
@@ -52,6 +53,7 @@ export default async function PetugasPage() {
     { data: kegiatanList },
     { data: plotingItems },
     { data: jalurEvakuasi },
+    { data: jalurPipaGas },
   ] = await Promise.all([
     supabase
       .from("zona_risiko")
@@ -83,6 +85,10 @@ export default async function PetugasPage() {
       .from("jalur_evakuasi")
       .select("*")
       .order("urutan", { ascending: true }),
+    supabase
+      .from("jalur_pipa_gas")
+      .select("*")
+      .order("created_at", { ascending: false }),
   ]);
 
   const latestByOfficer = new Map<string, LokasiPetugas>();
@@ -108,6 +114,7 @@ export default async function PetugasPage() {
       initialKegiatanList={(kegiatanList ?? []) as KegiatanPloting[]}
       initialPlotingItems={(plotingItems ?? []) as PlotingItem[]}
       initialJalurEvakuasi={(jalurEvakuasi ?? []) as JalurEvakuasi[]}
+      initialJalurPipaGas={(jalurPipaGas ?? []) as JalurPipaGas[]}
     />
   );
 }

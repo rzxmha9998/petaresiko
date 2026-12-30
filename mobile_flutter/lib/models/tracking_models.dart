@@ -647,3 +647,99 @@ double distancePointToSegmentMeters(
   final cy = ay + t * aby;
   return math.sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
 }
+
+class JalurPipaGas {
+  final String id;
+  final String namaJalur;
+  final String? operatorName;
+  final String tekanan; // 'tinggi' | 'menengah' | 'rendah'
+  final String? diameter;
+  final String? keterangan;
+  final List<List<double>> coordinates; // [lng, lat]
+  final String? createdAt;
+  final String? updatedAt;
+
+  JalurPipaGas({
+    required this.id,
+    required this.namaJalur,
+    this.operatorName,
+    this.tekanan = 'menengah',
+    this.diameter,
+    this.keterangan,
+    this.coordinates = const [],
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory JalurPipaGas.fromJson(Map<String, dynamic> json) {
+    final parsedCoords = <List<double>>[];
+    final rawCoords = json['coordinates'];
+    if (rawCoords is List) {
+      for (final pt in rawCoords) {
+        if (pt is List && pt.length >= 2) {
+          final lng = (pt[0] as num?)?.toDouble();
+          final lat = (pt[1] as num?)?.toDouble();
+          if (lng != null && lat != null && lng.isFinite && lat.isFinite) {
+            parsedCoords.add([lng, lat]);
+          }
+        }
+      }
+    }
+
+    final rawTekanan = (json['tekanan'] ?? 'menengah').toString().toLowerCase();
+    final tekanan = (rawTekanan == 'tinggi' || rawTekanan == 'rendah')
+        ? rawTekanan
+        : 'menengah';
+
+    return JalurPipaGas(
+      id: (json['id'] ?? '').toString(),
+      namaJalur: (json['nama_jalur'] ?? 'Jalur Pipa Gas').toString(),
+      operatorName: json['operator']?.toString(),
+      tekanan: tekanan,
+      diameter: json['diameter']?.toString(),
+      keterangan: json['keterangan']?.toString(),
+      coordinates: parsedCoords,
+      createdAt: json['created_at']?.toString(),
+      updatedAt: json['updated_at']?.toString(),
+    );
+  }
+
+  String get tekananLabel {
+    switch (tekanan) {
+      case 'tinggi':
+        return 'Tekanan Tinggi';
+      case 'rendah':
+        return 'Tekanan Rendah';
+      default:
+        return 'Tekanan Menengah';
+    }
+  }
+
+  List<double>? get midpointLngLat {
+    if (coordinates.isEmpty) return null;
+    if (coordinates.length == 1) return coordinates.first;
+    final midIdx = (coordinates.length / 2).floor().clamp(0, coordinates.length - 1);
+    return coordinates[midIdx];
+  }
+}
+
+double distancePointToPolylineMeters(
+  double pLat,
+  double pLng,
+  List<List<double>> coords,
+) {
+  if (coords.isEmpty) return double.infinity;
+  if (coords.length == 1) {
+    final c = coords.first;
+    return distancePointToSegmentMeters(pLat, pLng, c[1], c[0], c[1], c[0]);
+  }
+  var minDist = double.infinity;
+  for (var i = 0; i < coords.length - 1; i++) {
+    final a = coords[i];
+    final b = coords[i + 1];
+    final d = distancePointToSegmentMeters(pLat, pLng, a[1], a[0], b[1], b[0]);
+    if (d < minDist) minDist = d;
+  }
+  return minDist;
+}
+

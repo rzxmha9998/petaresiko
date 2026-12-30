@@ -12,6 +12,7 @@ import {
   Compass,
   Crosshair,
   Flag,
+  Flame,
   Gauge,
   Globe,
   Layers,
@@ -37,6 +38,7 @@ import type { PeerFocusTarget } from "@/components/maps/PetugasMiniMap";
 import { createClient } from "@/lib/supabase/client";
 import type {
   JalurEvakuasi,
+  JalurPipaGas,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
@@ -116,6 +118,7 @@ interface PetugasTrackerClientProps {
   initialKegiatanList: KegiatanPloting[];
   initialPlotingItems: PlotingItem[];
   initialJalurEvakuasi: JalurEvakuasi[];
+  initialJalurPipaGas?: JalurPipaGas[];
 }
 
 export default function PetugasTrackerClient({
@@ -126,6 +129,7 @@ export default function PetugasTrackerClient({
   initialKegiatanList,
   initialPlotingItems,
   initialJalurEvakuasi,
+  initialJalurPipaGas = [],
 }: PetugasTrackerClientProps) {
   const router = useRouter();
   const supabaseRef = useRef(createClient());
@@ -156,6 +160,9 @@ export default function PetugasTrackerClient({
   const [jalurEvakuasiList, setJalurEvakuasiList] = useState<JalurEvakuasi[]>(
     initialJalurEvakuasi
   );
+  const [jalurPipaGasList, setJalurPipaGasList] = useState<JalurPipaGas[]>(
+    initialJalurPipaGas
+  );
 
   const activeKegiatanId = kegiatanList[0]?.id ?? null;
   const activePlotingItems = useMemo(() => {
@@ -178,6 +185,7 @@ export default function PetugasTrackerClient({
   const [showPlotingLayer, setShowPlotingLayer] = useState(true);
   const [showEvacuationLayer, setShowEvacuationLayer] = useState(true);
   const [showRujukanLayer, setShowRujukanLayer] = useState(false);
+  const [showGasPipelineLayer, setShowGasPipelineLayer] = useState(false);
   const [showPeersDrawer, setShowPeersDrawer] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -714,6 +722,18 @@ export default function PetugasTrackerClient({
           setJalurEvakuasiList((prev) => prev.filter((x) => x.id !== oldRow.id));
         }
       })
+      .on("postgres_changes", { event: "*", schema: "public", table: "jalur_pipa_gas" }, (payload) => {
+        if (payload.eventType === "INSERT") {
+          const row = payload.new as JalurPipaGas;
+          setJalurPipaGasList((prev) => [row, ...prev.filter((x) => x.id !== row.id)]);
+        } else if (payload.eventType === "UPDATE") {
+          const row = payload.new as JalurPipaGas;
+          setJalurPipaGasList((prev) => prev.map((x) => (x.id === row.id ? row : x)));
+        } else if (payload.eventType === "DELETE") {
+          const oldRow = payload.old as { id: string };
+          setJalurPipaGasList((prev) => prev.filter((x) => x.id !== oldRow.id));
+        }
+      })
       .subscribe();
 
     return () => {
@@ -887,6 +907,22 @@ export default function PetugasTrackerClient({
             >
               <Building2 className="h-3 w-3" />
               <span>RS</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                tapScale(e.currentTarget);
+                setShowGasPipelineLayer((v) => !v);
+              }}
+              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+                showGasPipelineLayer
+                  ? "bg-yellow-500/20 text-yellow-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Flame className="h-3 w-3" />
+              <span>Pipa Gas</span>
             </button>
 
             <div className="h-4 w-px shrink-0 bg-zinc-800" />
@@ -1122,11 +1158,13 @@ export default function PetugasTrackerClient({
           showPlotingLayer={showPlotingLayer}
           showEvacuationLayer={showEvacuationLayer}
           showRujukanLayer={showRujukanLayer}
+          showGasPipelineLayer={showGasPipelineLayer}
           radarZones={radarZones}
           peers={peers}
           plotingItems={activePlotingItems}
           jalurEvakuasiList={activeJalurEvakuasi}
           titikRujukan={titikRujukan}
+          jalurPipaGasList={jalurPipaGasList}
           basemap={basemap}
           focusTrigger={focusTrigger}
           jakartaTrigger={jakartaTrigger}

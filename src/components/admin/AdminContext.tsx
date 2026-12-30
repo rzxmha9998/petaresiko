@@ -15,6 +15,7 @@ import { isOfficerSessionActive } from "@/components/maps/officerIcon";
 import { createClient } from "@/lib/supabase/client";
 import type {
   JalurEvakuasi,
+  JalurPipaGas,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
@@ -22,6 +23,7 @@ import type {
   PlotingItemTipe,
   PosisiKartuEvakuasi,
   Profile,
+  TekananPipaGas,
   TitikRujukan,
   TitikRujukanKategori,
   TmaBanjir,
@@ -87,6 +89,15 @@ export interface JalurEvakuasiInput {
   rs_terdekat?: Array<{ nama: string; jarak: string }>;
 }
 
+export interface JalurPipaGasInput {
+  nama_jalur: string;
+  operator?: string | null;
+  tekanan: TekananPipaGas;
+  diameter?: string | null;
+  keterangan?: string | null;
+  coordinates: [number, number][];
+}
+
 interface AdminContextValue {
   adminProfile: Profile;
   officers: OfficerTrackingState[];
@@ -97,6 +108,7 @@ interface AdminContextValue {
   kegiatanPlotingList: KegiatanPloting[];
   plotingItems: PlotingItem[];
   jalurEvakuasiList: JalurEvakuasi[];
+  jalurPipaGasList: JalurPipaGas[];
   realtimeStatus: "connecting" | "connected" | "error";
   lastRefreshedAt: string;
   refreshing: boolean;
@@ -129,6 +141,13 @@ interface AdminContextValue {
     input: Partial<JalurEvakuasiInput>
   ) => Promise<JalurEvakuasi>;
   deleteJalurEvakuasi: (id: string) => Promise<void>;
+  createJalurPipaGas: (input: JalurPipaGasInput) => Promise<JalurPipaGas>;
+  createBulkJalurPipaGas: (inputs: JalurPipaGasInput[]) => Promise<JalurPipaGas[]>;
+  updateJalurPipaGas: (
+    id: string,
+    input: Partial<JalurPipaGasInput>
+  ) => Promise<JalurPipaGas>;
+  deleteJalurPipaGas: (id: string) => Promise<void>;
   syncRsDinkes: () => Promise<{
     total: number;
     rsPemerintah: number;
@@ -173,6 +192,7 @@ export function AdminProvider({
   const [kegiatanPlotingList, setKegiatanPlotingList] = useState<KegiatanPloting[]>([]);
   const [plotingItems, setPlotingItems] = useState<PlotingItem[]>([]);
   const [jalurEvakuasiList, setJalurEvakuasiList] = useState<JalurEvakuasi[]>([]);
+  const [jalurPipaGasList, setJalurPipaGasList] = useState<JalurPipaGas[]>([]);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
   const [refreshing, setRefreshing] = useState(false);
@@ -197,6 +217,7 @@ export function AdminProvider({
         { data: kegiatans },
         { data: pItems },
         { data: jalurs },
+        { data: gasPipes },
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -231,6 +252,10 @@ export function AdminProvider({
           .select("*")
           .order("urutan", { ascending: true })
           .order("created_at", { ascending: true }),
+        supabase
+          .from("jalur_pipa_gas")
+          .select("*")
+          .order("created_at", { ascending: false }),
       ]);
 
       if (profs) {
@@ -253,6 +278,7 @@ export function AdminProvider({
       if (kegiatans) setKegiatanPlotingList(kegiatans as KegiatanPloting[]);
       if (pItems) setPlotingItems(pItems as PlotingItem[]);
       if (jalurs) setJalurEvakuasiList(jalurs as JalurEvakuasi[]);
+      if (gasPipes) setJalurPipaGasList(gasPipes as JalurPipaGas[]);
       setLastRefreshedAt(new Date().toISOString());
     } finally {
       setRefreshing(false);
@@ -273,7 +299,7 @@ export function AdminProvider({
         });
     }
 
-    // Muat modul kegiatan_ploting, ploting_items & jalur_evakuasi saat mount
+    // Muat modul kegiatan_ploting, ploting_items, jalur_evakuasi & jalur_pipa_gas saat mount
     Promise.all([
       supabase
         .from("kegiatan_ploting")
@@ -288,10 +314,15 @@ export function AdminProvider({
         .select("*")
         .order("urutan", { ascending: true })
         .order("created_at", { ascending: true }),
-    ]).then(([kRes, iRes, jRes]) => {
+      supabase
+        .from("jalur_pipa_gas")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]).then(([kRes, iRes, jRes, gRes]) => {
       if (kRes.data) setKegiatanPlotingList(kRes.data as KegiatanPloting[]);
       if (iRes.data) setPlotingItems(iRes.data as PlotingItem[]);
       if (jRes.data) setJalurEvakuasiList(jRes.data as JalurEvakuasi[]);
+      if (gRes.data) setJalurPipaGasList(gRes.data as JalurPipaGas[]);
     });
 
     const channel = supabase
@@ -430,33 +461,55 @@ export function AdminProvider({
           }
         }
       )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "jalur_evakuasi" },
-        (payload) => {
-          if (payload.eventType === "INSERT") {
-            const j = payload.new as JalurEvakuasi;
-            setJalurEvakuasiList((prev) =>
-              prev.some((x) => x.id === j.id)
-                ? prev
-                : [...prev, j].sort((a, b) => a.urutan - b.urutan)
-            );
-          } else if (payload.eventType === "UPDATE") {
-            const j = payload.new as JalurEvakuasi;
-            setJalurEvakuasiList((prev) =>
-              prev
-                .map((x) => (x.id === j.id ? j : x))
-                .sort((a, b) => a.urutan - b.urutan)
-            );
-          } else if (payload.eventType === "DELETE") {
-            const oldRow = payload.old as { id: string };
-            setJalurEvakuasiList((prev) =>
-              prev.filter((x) => x.id !== oldRow.id)
-            );
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "jalur_evakuasi" },
+          (payload) => {
+            if (payload.eventType === "INSERT") {
+              const j = payload.new as JalurEvakuasi;
+              setJalurEvakuasiList((prev) =>
+                prev.some((x) => x.id === j.id)
+                  ? prev
+                  : [...prev, j].sort((a, b) => a.urutan - b.urutan)
+              );
+            } else if (payload.eventType === "UPDATE") {
+              const j = payload.new as JalurEvakuasi;
+              setJalurEvakuasiList((prev) =>
+                prev
+                  .map((x) => (x.id === j.id ? j : x))
+                  .sort((a, b) => a.urutan - b.urutan)
+              );
+            } else if (payload.eventType === "DELETE") {
+              const oldRow = payload.old as { id: string };
+              setJalurEvakuasiList((prev) =>
+                prev.filter((x) => x.id !== oldRow.id)
+              );
+            }
           }
-        }
-      )
-      .subscribe((status) => {
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "jalur_pipa_gas" },
+          (payload) => {
+            if (payload.eventType === "INSERT") {
+              const g = payload.new as JalurPipaGas;
+              setJalurPipaGasList((prev) =>
+                prev.some((x) => x.id === g.id) ? prev : [g, ...prev]
+              );
+            } else if (payload.eventType === "UPDATE") {
+              const g = payload.new as JalurPipaGas;
+              setJalurPipaGasList((prev) =>
+                prev.map((x) => (x.id === g.id ? g : x))
+              );
+            } else if (payload.eventType === "DELETE") {
+              const oldRow = payload.old as { id: string };
+              setJalurPipaGasList((prev) =>
+                prev.filter((x) => x.id !== oldRow.id)
+              );
+            }
+          }
+        )
+        .subscribe((status) => {
         if (status === "SUBSCRIBED") setRealtimeStatus("connected");
         else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT")
           setRealtimeStatus("error");
@@ -977,6 +1030,128 @@ export function AdminProvider({
     setJalurEvakuasiList((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  const createJalurPipaGas = useCallback(
+    async (input: JalurPipaGasInput): Promise<JalurPipaGas> => {
+      if (!Array.isArray(input.coordinates) || input.coordinates.length < 2) {
+        throw new Error("Jalur pipa gas harus memiliki minimal 2 titik koordinat.");
+      }
+      const { data, error } = await supabaseRef.current
+        .from("jalur_pipa_gas")
+        .insert({
+          nama_jalur: input.nama_jalur.trim(),
+          operator: input.operator?.trim() || null,
+          tekanan: input.tekanan || "menengah",
+          diameter: input.diameter?.trim() || null,
+          keterangan: input.keterangan?.trim() || null,
+          coordinates: input.coordinates,
+          created_by: adminProfile.id,
+        })
+        .select("*")
+        .single();
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal menyimpan jalur pipa gas.");
+      }
+      const created = data as JalurPipaGas;
+      setJalurPipaGasList((prev) =>
+        prev.some((x) => x.id === created.id) ? prev : [created, ...prev]
+      );
+      return created;
+    },
+    [adminProfile.id]
+  );
+
+  const createBulkJalurPipaGas = useCallback(
+    async (inputs: JalurPipaGasInput[]): Promise<JalurPipaGas[]> => {
+      const validRows = inputs
+        .filter((i) => Array.isArray(i.coordinates) && i.coordinates.length >= 2)
+        .map((i) => ({
+          nama_jalur: i.nama_jalur.trim() || "Jalur Pipa Gas",
+          operator: i.operator?.trim() || null,
+          tekanan: i.tekanan || "menengah",
+          diameter: i.diameter?.trim() || null,
+          keterangan: i.keterangan?.trim() || null,
+          coordinates: i.coordinates,
+          created_by: adminProfile.id,
+        }));
+
+      if (validRows.length === 0) {
+        throw new Error("Tidak ada jalur pipa gas valid untuk diimpor.");
+      }
+
+      const inserted: JalurPipaGas[] = [];
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < validRows.length; i += CHUNK_SIZE) {
+        const chunk = validRows.slice(i, i + CHUNK_SIZE);
+        const { data, error } = await supabaseRef.current
+          .from("jalur_pipa_gas")
+          .insert(chunk)
+          .select("*");
+        if (error) {
+          throw new Error(error.message || "Gagal mengimpor sebagian jalur pipa gas.");
+        }
+        if (data) {
+          inserted.push(...(data as JalurPipaGas[]));
+        }
+      }
+
+      if (inserted.length > 0) {
+        setJalurPipaGasList((prev) => {
+          const existingIds = new Set(prev.map((x) => x.id));
+          const fresh = inserted.filter((x) => !existingIds.has(x.id));
+          return [...fresh, ...prev];
+        });
+      }
+      return inserted;
+    },
+    [adminProfile.id]
+  );
+
+  const updateJalurPipaGas = useCallback(
+    async (
+      id: string,
+      input: Partial<JalurPipaGasInput>
+    ): Promise<JalurPipaGas> => {
+      const patch: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (input.nama_jalur !== undefined) patch.nama_jalur = input.nama_jalur.trim();
+      if (input.operator !== undefined) patch.operator = input.operator?.trim() || null;
+      if (input.tekanan !== undefined) patch.tekanan = input.tekanan;
+      if (input.diameter !== undefined) patch.diameter = input.diameter?.trim() || null;
+      if (input.keterangan !== undefined)
+        patch.keterangan = input.keterangan?.trim() || null;
+      if (input.coordinates !== undefined) patch.coordinates = input.coordinates;
+
+      const { data, error } = await supabaseRef.current
+        .from("jalur_pipa_gas")
+        .update(patch)
+        .eq("id", id)
+        .select("*")
+        .single();
+
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal memperbarui jalur pipa gas.");
+      }
+      const updated = data as JalurPipaGas;
+      setJalurPipaGasList((prev) =>
+        prev.map((x) => (x.id === updated.id ? updated : x))
+      );
+      return updated;
+    },
+    []
+  );
+
+  const deleteJalurPipaGas = useCallback(async (id: string) => {
+    const { error } = await supabaseRef.current
+      .from("jalur_pipa_gas")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      throw new Error(error.message);
+    }
+    setJalurPipaGasList((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
   const syncRsDinkes = useCallback(async () => {
     const res = await fetch("/api/admin/sync-rs-dinkes", {
       method: "POST",
@@ -1014,6 +1189,7 @@ export function AdminProvider({
         kegiatanPlotingList,
         plotingItems,
         jalurEvakuasiList,
+        jalurPipaGasList,
         realtimeStatus,
         lastRefreshedAt,
         refreshing,
@@ -1037,6 +1213,10 @@ export function AdminProvider({
         createJalurEvakuasi,
         updateJalurEvakuasi,
         deleteJalurEvakuasi,
+        createJalurPipaGas,
+        createBulkJalurPipaGas,
+        updateJalurPipaGas,
+        deleteJalurPipaGas,
         syncRsDinkes,
         createOfficerAccount,
         logout,

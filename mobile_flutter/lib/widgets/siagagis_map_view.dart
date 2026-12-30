@@ -29,6 +29,7 @@ class SiagaGisMapView extends StatefulWidget {
   final List<TitikRujukan> titikRujukan;
   final List<PlotingItem> plotingItems;
   final List<JalurEvakuasi> jalurEvakuasiList;
+  final List<JalurPipaGas> jalurPipaGasList;
   final ({double lat, double lng, int seq})? focusTarget;
   final LatLng initialCenter;
   final double initialZoom;
@@ -51,6 +52,7 @@ class SiagaGisMapView extends StatefulWidget {
     required this.titikRujukan,
     required this.plotingItems,
     required this.jalurEvakuasiList,
+    this.jalurPipaGasList = const [],
     this.focusTarget,
     this.initialCenter = const LatLng(-6.2088, 106.8456),
     this.initialZoom = 12.6,
@@ -77,6 +79,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
   late bool _showHospitalLayer;
   bool _showPuskesmasLayer = false;
   bool _showTrafficLayer = false;
+  bool _showGasPipelineLayer = false;
 
   // Admin 3-ring radar builder state
   bool _isAddingRadar = false;
@@ -117,6 +120,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     }
     if (widget.jalurEvakuasiList != oldWidget.jalurEvakuasiList) {
       _syncEvacuationGeoJson();
+    }
+    if (widget.jalurPipaGasList != oldWidget.jalurPipaGasList) {
+      _syncGasPipelineGeoJson();
     }
     if (widget.focusTarget != null &&
         widget.focusTarget?.seq != oldWidget.focusTarget?.seq) {
@@ -286,6 +292,110 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
       );
     } catch (_) {}
 
+    // 3b. Jalur Pipa Gas (Casing + Core + Warning Dash + Label)
+    try {
+      await controller.addGeoJsonSource('gas-pipeline-source', {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+      await controller.addGeoJsonSource('gas-pipeline-high-source', {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+      await controller.addGeoJsonSource('gas-pipeline-labels-source', {
+        'type': 'FeatureCollection',
+        'features': <Map<String, dynamic>>[],
+      });
+
+      await controller.addLineLayer(
+        'gas-pipeline-source',
+        'gas-pipeline-casing',
+        const LineLayerProperties(
+          lineCap: 'round',
+          lineJoin: 'round',
+          lineColor: [
+            'match',
+            ['get', 'tekanan'],
+            'tinggi',
+            '#000000',
+            '#18181B',
+          ],
+          lineWidth: [
+            'match',
+            ['get', 'tekanan'],
+            'tinggi',
+            7.5,
+            'menengah',
+            6.5,
+            5.5,
+          ],
+          lineOpacity: 0.92,
+        ),
+      );
+      await controller.addLineLayer(
+        'gas-pipeline-source',
+        'gas-pipeline-core',
+        const LineLayerProperties(
+          lineCap: 'round',
+          lineJoin: 'round',
+          lineColor: [
+            'match',
+            ['get', 'tekanan'],
+            'tinggi',
+            '#FACC15',
+            'menengah',
+            '#F59E0B',
+            '#FDE047',
+          ],
+          lineWidth: [
+            'match',
+            ['get', 'tekanan'],
+            'tinggi',
+            3.8,
+            'menengah',
+            3.2,
+            2.6,
+          ],
+          lineOpacity: 0.96,
+        ),
+      );
+      await controller.addLineLayer(
+        'gas-pipeline-high-source',
+        'gas-pipeline-dash-high',
+        const LineLayerProperties(
+          lineCap: 'butt',
+          lineJoin: 'round',
+          lineColor: '#000000',
+          lineWidth: 2.0,
+          lineDasharray: [2.0, 2.5],
+          lineOpacity: 0.78,
+        ),
+      );
+      await controller.addSymbolLayer(
+        'gas-pipeline-labels-source',
+        'gas-pipeline-labels',
+        const SymbolLayerProperties(
+          symbolPlacement: 'point',
+          textField: ['get', 'nama_jalur'],
+          textSize: [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            11.5,
+            0.0,
+            12.5,
+            9.5,
+            15.0,
+            11.5,
+          ],
+          textColor: '#FEF08A',
+          textHaloColor: '#090B0F',
+          textHaloWidth: 1.4,
+          textAllowOverlap: false,
+        ),
+      );
+    } catch (_) {}
+
     // 4. Jalur Evakuasi Arrows + Auto-Fit Street Labels
     try {
       await controller.addGeoJsonSource('evac-arrows-source', {
@@ -444,6 +554,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     _syncRadarGeoJson();
     _syncDraftRadarGeoJson();
     await _syncTrafficLayer();
+    _syncGasPipelineGeoJson();
     _syncEvacuationGeoJson();
     _syncRujukanGeoJson();
     _syncPlotingGeoJson();
@@ -469,7 +580,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
           'google-traffic-source',
           'google-traffic-layer',
           const RasterLayerProperties(rasterOpacity: 0.9),
-          belowLayerId: 'evac-arrows-fill',
+          belowLayerId: 'gas-pipeline-casing',
         );
       } catch (_) {}
     } else {
@@ -770,6 +881,88 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     );
   }
 
+  void _syncGasPipelineGeoJson() {
+    final controller = _mapController;
+    if (controller == null || !_styleReady) return;
+
+    if (!_showGasPipelineLayer || widget.jalurPipaGasList.isEmpty) {
+      unawaited(
+        controller.setGeoJsonSource('gas-pipeline-source', {
+          'type': 'FeatureCollection',
+          'features': <Map<String, dynamic>>[],
+        }),
+      );
+      unawaited(
+        controller.setGeoJsonSource('gas-pipeline-high-source', {
+          'type': 'FeatureCollection',
+          'features': <Map<String, dynamic>>[],
+        }),
+      );
+      unawaited(
+        controller.setGeoJsonSource('gas-pipeline-labels-source', {
+          'type': 'FeatureCollection',
+          'features': <Map<String, dynamic>>[],
+        }),
+      );
+      return;
+    }
+
+    final lineFeatures = <Map<String, dynamic>>[];
+    final highFeatures = <Map<String, dynamic>>[];
+    final labelFeatures = <Map<String, dynamic>>[];
+
+    for (final pipe in widget.jalurPipaGasList) {
+      if (pipe.coordinates.length < 2) continue;
+      final props = {
+        'id': pipe.id,
+        'nama_jalur': pipe.namaJalur,
+        'tekanan': pipe.tekanan,
+      };
+      final feat = {
+        'type': 'Feature',
+        'properties': props,
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': pipe.coordinates,
+        },
+      };
+      lineFeatures.add(feat);
+      if (pipe.tekanan == 'tinggi') {
+        highFeatures.add(feat);
+      }
+      final mid = pipe.midpointLngLat;
+      if (mid != null) {
+        labelFeatures.add({
+          'type': 'Feature',
+          'properties': props,
+          'geometry': {
+            'type': 'Point',
+            'coordinates': mid,
+          },
+        });
+      }
+    }
+
+    unawaited(
+      controller.setGeoJsonSource('gas-pipeline-source', {
+        'type': 'FeatureCollection',
+        'features': lineFeatures,
+      }),
+    );
+    unawaited(
+      controller.setGeoJsonSource('gas-pipeline-high-source', {
+        'type': 'FeatureCollection',
+        'features': highFeatures,
+      }),
+    );
+    unawaited(
+      controller.setGeoJsonSource('gas-pipeline-labels-source', {
+        'type': 'FeatureCollection',
+        'features': labelFeatures,
+      }),
+    );
+  }
+
   Future<void> _syncOfficerMarkers() async {
     final controller = _mapController;
     if (controller == null || !_styleReady) return;
@@ -936,6 +1129,45 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
       }
       if (nearestEvac != null) {
         if (mounted) _showEvacuationSheet(nearestEvac);
+        return;
+      }
+    }
+
+    // 3b. Jalur Pipa Gas Tap (rendered query + polyline distance fallback)
+    if (_showGasPipelineLayer && widget.jalurPipaGasList.isNotEmpty) {
+      final tappedId = await _queryFirstFeatureId(
+        point,
+        [
+          'gas-pipeline-core',
+          'gas-pipeline-casing',
+          'gas-pipeline-dash-high',
+        ],
+        hitRadius: 16,
+      );
+      if (tappedId != null) {
+        final match =
+            widget.jalurPipaGasList.where((p) => p.id == tappedId).firstOrNull;
+        if (match != null) {
+          if (mounted) _showGasPipelineSheet(match);
+          return;
+        }
+      }
+
+      JalurPipaGas? closest;
+      var bestDist = 45.0;
+      for (final pipe in widget.jalurPipaGasList) {
+        final d = distancePointToPolylineMeters(
+          coords.latitude,
+          coords.longitude,
+          pipe.coordinates,
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          closest = pipe;
+        }
+      }
+      if (closest != null) {
+        if (mounted) _showGasPipelineSheet(closest);
         return;
       }
     }
@@ -1782,6 +2014,124 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
     );
   }
 
+  void _showGasPipelineSheet(JalurPipaGas pipe) {
+    final badgeColor = switch (pipe.tekanan) {
+      'tinggi' => const Color(0xFFFACC15),
+      'rendah' => const Color(0xFFFDE047),
+      _ => const Color(0xFFF59E0B),
+    };
+    final mid = pipe.midpointLngLat;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF0D1118),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: badgeColor),
+                    ),
+                    child: Text(
+                      'Jalur Pipa Gas • ${pipe.tekananLabel}',
+                      style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (pipe.diameter != null && pipe.diameter!.trim().isNotEmpty)
+                    Text(
+                      'Ø ${pipe.diameter}',
+                      style: const TextStyle(
+                        color: Color(0xFFE2E8F0),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                pipe.namaJalur,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Operator: ${pipe.operatorName?.trim().isNotEmpty == true ? pipe.operatorName : '-'} • ${pipe.coordinates.length} titik koordinat',
+                style: const TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 12,
+                ),
+              ),
+              if (pipe.keterangan != null &&
+                  pipe.keterangan!.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  pipe.keterangan!,
+                  style: const TextStyle(
+                    color: Color(0xFFCBD5E1),
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+              if (mid != null) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      unawaited(
+                        _openGoogleMapsUrl(
+                          'https://www.google.com/maps/search/?api=1&query=${mid[1]},${mid[0]}',
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.map_rounded, size: 18),
+                    label: const Text('Buka Titik di Google Maps'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFFACC15),
+                      foregroundColor: const Color(0xFF090B0F),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _saveConcentricRadar() async {
     if (_draftLat == null ||
         _draftLng == null ||
@@ -1971,6 +2321,18 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
                         unawaited(_syncTrafficLayer());
                       },
                     ),
+                    const SizedBox(width: 4),
+                    _LayerChip(
+                      icon: Icons.local_fire_department_rounded,
+                      label: 'Pipa Gas',
+                      active: _showGasPipelineLayer,
+                      activeColor: const Color(0xFFFACC15),
+                      onTap: () {
+                        setState(
+                            () => _showGasPipelineLayer = !_showGasPipelineLayer);
+                        _syncGasPipelineGeoJson();
+                      },
+                    ),
                     Container(
                       width: 1,
                       height: 18,
@@ -2041,6 +2403,31 @@ class SiagaGisMapViewState extends State<SiagaGisMapView> {
                   _LegendDot(color: Color(0xFFF59E0B), label: 'Padat'),
                   SizedBox(width: 8),
                   _LegendDot(color: Color(0xFFEF4444), label: 'Macet'),
+                ],
+              ),
+            ),
+          ),
+
+        // Mini Gas Pipeline Legend (only when Pipa Gas layer is ON)
+        if (_showGasPipelineLayer)
+          Positioned(
+            top: _showTrafficLayer ? 90 : 56,
+            right: 10,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xEB0D1118),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0x55FACC15)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _LegendDot(color: Color(0xFFFACC15), label: 'Pipa Tinggi'),
+                  SizedBox(width: 8),
+                  _LegendDot(color: Color(0xFFF59E0B), label: 'Menengah'),
+                  SizedBox(width: 8),
+                  _LegendDot(color: Color(0xFFFDE047), label: 'Rendah'),
                 ],
               ),
             ),

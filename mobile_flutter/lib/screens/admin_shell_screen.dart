@@ -28,6 +28,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   List<KegiatanPloting> _kegiatanList = [];
   List<PlotingItem> _plotingItems = [];
   List<JalurEvakuasi> _jalurEvakuasi = [];
+  List<JalurPipaGas> _jalurPipaGas = [];
   ({double lat, double lng, int seq})? _focusTarget;
 
   String? get _activeKegiatanId =>
@@ -103,6 +104,10 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           .from('jalur_evakuasi')
           .select()
           .order('urutan', ascending: true);
+      final pipaGasRaw = await _supabase
+          .from('jalur_pipa_gas')
+          .select()
+          .order('created_at', ascending: false);
 
       _officerProfiles.clear();
       for (final p in (profsRaw as List<dynamic>)) {
@@ -141,6 +146,10 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
 
       _jalurEvakuasi = (jalurRaw as List<dynamic>)
           .map((e) => JalurEvakuasi.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _jalurPipaGas = (pipaGasRaw as List<dynamic>)
+          .map((e) => JalurPipaGas.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
       _lastRefreshedAt = DateTime.now();
@@ -300,6 +309,26 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
               } else {
                 _jalurEvakuasi.add(item);
                 _jalurEvakuasi.sort((a, b) => a.urutan.compareTo(b.urutan));
+              }
+            }
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'jalur_pipa_gas',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _jalurPipaGas.removeWhere((x) => x.id == oldId);
+            } else {
+              final item = JalurPipaGas.fromJson(payload.newRecord);
+              final idx = _jalurPipaGas.indexWhere((x) => x.id == item.id);
+              if (idx != -1) {
+                _jalurPipaGas[idx] = item;
+              } else {
+                _jalurPipaGas.insert(0, item);
               }
             }
             if (mounted) setState(() {});
@@ -626,6 +655,7 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
             titikRujukan: _titikRujukan,
             plotingItems: _activePlotingItems,
             jalurEvakuasiList: _activeJalurEvakuasi,
+            jalurPipaGasList: _jalurPipaGas,
             focusTarget: _focusTarget,
             onSaveRadarGroup: _saveRadarGroup,
             onDeleteRadarZone: _deleteRadarZone,

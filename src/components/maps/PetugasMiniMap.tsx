@@ -12,9 +12,15 @@ import {
   getArrowShaftMidpointLngLat,
   normalizeManualRsList,
 } from "@/lib/geo/evacuationGeometry";
+import {
+  formatPipelineLength,
+  getGasPressureMeta,
+  normalizeCoordinatesList,
+} from "@/lib/geo/gasPipelineParser";
 import { buildGoogleMapsPinUrl } from "@/lib/geo/osrmRoute";
 import type {
   JalurEvakuasi,
+  JalurPipaGas,
   OfficerTrackingState,
   PlotingItem,
   TitikRujukan,
@@ -101,10 +107,12 @@ interface PetugasMiniMapProps {
   showPlotingLayer: boolean;
   showEvacuationLayer: boolean;
   showRujukanLayer: boolean;
+  showGasPipelineLayer: boolean;
   radarZones: ZonaRisiko[];
   peers: OfficerTrackingState[];
   plotingItems: PlotingItem[];
   jalurEvakuasiList: JalurEvakuasi[];
+  jalurPipaGasList: JalurPipaGas[];
   titikRujukan: TitikRujukan[];
   basemap: BasemapId;
   focusTrigger: number;
@@ -166,10 +174,12 @@ export default function PetugasMiniMap({
   showPlotingLayer,
   showEvacuationLayer,
   showRujukanLayer,
+  showGasPipelineLayer,
   radarZones,
   peers,
   plotingItems,
   jalurEvakuasiList,
+  jalurPipaGasList,
   titikRujukan,
   basemap,
   focusTrigger,
@@ -211,10 +221,12 @@ export default function PetugasMiniMap({
   const fallbackAttemptedRef = useRef(false);
   const onAutoRotateChangeRef = useRef(onAutoRotateChange);
   const jalurEvakuasiListRef = useRef(jalurEvakuasiList);
+  const jalurPipaGasListRef = useRef(jalurPipaGasList);
   const titikRujukanRef = useRef(titikRujukan);
   showRiskLayerRef.current = showRiskLayer;
   onAutoRotateChangeRef.current = onAutoRotateChange;
   jalurEvakuasiListRef.current = jalurEvakuasiList;
+  jalurPipaGasListRef.current = jalurPipaGasList;
   titikRujukanRef.current = titikRujukan;
 
   const [styleRevision, setStyleRevision] = useState(0);
@@ -377,6 +389,157 @@ export default function PetugasMiniMap({
           map.getCanvas().style.cursor = "pointer";
         });
         map.on("mouseleave", "radar-zones-fill", () => {
+          map.getCanvas().style.cursor = "";
+        });
+      }
+
+      // Jalur Pipa Gas (Read-Only, Tekanan Tinggi/Menengah/Rendah + Popup Detail)
+      if (!map.getSource("gas-pipeline-source")) {
+        map.addSource("gas-pipeline-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-low",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "rendah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#27272A",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 5.2, 17, 7.2],
+            "line-opacity": 0.9,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-med",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "menengah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#18181B",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 4.5, 14, 6.8, 17, 9.2],
+            "line-opacity": 0.95,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-casing-high",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "tinggi"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#000000",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5.8, 14, 8.8, 17, 12],
+            "line-opacity": 0.98,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-low",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "rendah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#FDE047",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.8, 14, 2.8, 17, 4],
+            "line-opacity": 0.95,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-med",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "menengah"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#F59E0B",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.3, 14, 3.6, 17, 5],
+            "line-opacity": 0.98,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-core-high",
+          type: "line",
+          source: "gas-pipeline-source",
+          filter: ["==", ["get", "tekanan"], "tinggi"],
+          layout: { "line-cap": "butt", "line-join": "round" },
+          paint: {
+            "line-color": "#FACC15",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 4.6, 17, 6.4],
+            "line-dasharray": [2.2, 1.4],
+            "line-opacity": 1,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-label",
+          type: "symbol",
+          source: "gas-pipeline-source",
+          minzoom: 13.5,
+          layout: {
+            "symbol-placement": "line",
+            "text-field": ["get", "nama_jalur"],
+            "text-size": 10.5,
+            "text-max-angle": 45,
+          },
+          paint: {
+            "text-color": "#FEF08A",
+            "text-halo-color": "#090D14",
+            "text-halo-width": 1.6,
+          },
+        });
+        map.addLayer({
+          id: "gas-pipeline-hit",
+          type: "line",
+          source: "gas-pipeline-source",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#000000",
+            "line-width": 18,
+            "line-opacity": 0.01,
+          },
+        });
+
+        map.on("click", "gas-pipeline-hit", (e) => {
+          const id = String(e.features?.[0]?.properties?.id ?? "");
+          const pipa = jalurPipaGasListRef.current.find((g) => g.id === id);
+          if (!pipa) return;
+
+          const meta = getGasPressureMeta(pipa.tekanan);
+          const coords = normalizeCoordinatesList(pipa.coordinates);
+          const lengthText = formatPipelineLength(coords);
+
+          new maplibregl.Popup({ offset: 10 })
+            .setLngLat(e.lngLat)
+            .setHTML(
+              `<div style="min-width:225px;max-width:285px;font-size:12px;color:#18181b;line-height:1.45;">
+                <div style="margin-bottom:4px;">
+                  <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;color:${meta.badgeText};background:${meta.badgeBg};border:1px solid ${meta.color};">
+                    PIPA GAS • ${escapeHtml(meta.label)}
+                  </span>
+                </div>
+                <div style="font-weight:800;font-size:13.5px;color:#09090b;">${escapeHtml(pipa.nama_jalur)}</div>
+                <div style="margin-top:6px;padding:6px 8px;border-radius:7px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11.5px;color:#334155;">
+                  <div><b>Operator:</b> ${escapeHtml(pipa.operator || "—")}</div>
+                  <div><b>Tekanan:</b> ${escapeHtml(meta.label)}</div>
+                  <div><b>Diameter:</b> ${escapeHtml(pipa.diameter || "—")}</div>
+                  <div><b>Panjang:</b> ${escapeHtml(lengthText)}</div>
+                </div>
+                ${
+                  pipa.keterangan
+                    ? `<div style="margin-top:6px;padding:5px 7px;border-radius:6px;background:#fefce8;border:1px solid #fef08a;color:#713f12;font-size:11px;">${escapeHtml(pipa.keterangan)}</div>`
+                    : ""
+                }
+              </div>`
+            )
+            .addTo(map);
+        });
+
+        map.on("mouseenter", "gas-pipeline-hit", () => {
+          map.getCanvas().style.cursor = "pointer";
+        });
+        map.on("mouseleave", "gas-pipeline-hit", () => {
           map.getCanvas().style.cursor = "";
         });
       }
@@ -751,6 +914,39 @@ export default function PetugasMiniMap({
 
     src.setData({ type: "FeatureCollection", features });
   }, [titikRujukan, showRujukanLayer, styleRevision]);
+
+  // Sinkronisasi layer Jalur Pipa Gas (read-only)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const src = map.getSource("gas-pipeline-source") as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+
+    if (!showGasPipelineLayer || jalurPipaGasList.length === 0) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    const features: GeoJSON.Feature<GeoJSON.LineString>[] = jalurPipaGasList
+      .filter((item) => Array.isArray(item.coordinates) && item.coordinates.length >= 2)
+      .map((item) => ({
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: item.coordinates,
+        },
+        properties: {
+          id: item.id,
+          nama_jalur: item.nama_jalur,
+          operator: item.operator ?? "",
+          tekanan: item.tekanan,
+          diameter: item.diameter ?? "",
+          keterangan: item.keterangan ?? "",
+        },
+      }));
+
+    src.setData({ type: "FeatureCollection", features });
+  }, [jalurPipaGasList, showGasPipelineLayer, styleRevision]);
 
   // Sync Ploting Kegiatan Markers (Read-Only, Zoom-Locked, Tanpa Drag/Edit/Hapus)
   useEffect(() => {

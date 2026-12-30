@@ -164,3 +164,18 @@ export interface JalurEvakuasi {
   created_at: string;
   updated_at: string;
 }
+
+export type TekananPipaGas = "tinggi" | "menengah" | "rendah";
+
+export interface JalurPipaGas {
+  id: string;
+  nama_jalur: string;
+  operator?: string | null;
+  tekanan: TekananPipaGas;
+  diameter?: string | null;
+  keterangan?: string | null;
+  coordinates: [number, number][];
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}

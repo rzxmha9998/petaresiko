@@ -9,6 +9,7 @@ class AdminLiveMapScreen extends StatelessWidget {
   final List<TitikRujukan> titikRujukan;
   final List<PlotingItem> plotingItems;
   final List<JalurEvakuasi> jalurEvakuasiList;
+  final List<JalurPipaGas> jalurPipaGasList;
   final ({double lat, double lng, int seq})? focusTarget;
   final Future<void> Function({
     required String namaZona,
@@ -27,6 +28,7 @@ class AdminLiveMapScreen extends StatelessWidget {
     required this.titikRujukan,
     required this.plotingItems,
     required this.jalurEvakuasiList,
+    this.jalurPipaGasList = const [],
     required this.focusTarget,
     required this.onSaveRadarGroup,
     required this.onDeleteRadarZone,
@@ -52,6 +54,7 @@ class AdminLiveMapScreen extends StatelessWidget {
       titikRujukan: titikRujukan,
       plotingItems: plotingItems,
       jalurEvakuasiList: jalurEvakuasiList,
+      jalurPipaGasList: jalurPipaGasList,
       focusTarget: focusTarget,
       onSaveRadarGroup: onSaveRadarGroup,
       onDeleteRadarZone: onDeleteRadarZone,

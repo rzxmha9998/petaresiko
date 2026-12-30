@@ -26,6 +26,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
   List<KegiatanPloting> _kegiatanList = [];
   List<PlotingItem> _plotingItems = [];
   List<JalurEvakuasi> _jalurEvakuasi = [];
+  List<JalurPipaGas> _jalurPipaGas = [];
   final Map<String, OfficerProfile> _peerProfiles = {};
   final Map<String, OfficerLivePosition> _peerPositions = {};
 
@@ -129,6 +130,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
             .from('jalur_evakuasi')
             .select()
             .order('urutan', ascending: true),
+        _supabase
+            .from('jalur_pipa_gas')
+            .select()
+            .order('created_at', ascending: false),
       ]);
 
       final zonesRaw = results[0] as List<dynamic>;
@@ -138,6 +143,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
       final kegiatanRaw = results[4] as List<dynamic>;
       final plotingRaw = results[5] as List<dynamic>;
       final evacRaw = results[6] as List<dynamic>;
+      final pipaGasRaw = results[7] as List<dynamic>;
 
       _radarZones = zonesRaw
           .map((e) => ZonaRisiko.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -159,6 +165,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
 
       _jalurEvakuasi = evacRaw
           .map((e) => JalurEvakuasi.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _jalurPipaGas = pipaGasRaw
+          .map((e) => JalurPipaGas.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
       _peerProfiles.clear();
@@ -317,6 +327,26 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
               _jalurEvakuasi.removeWhere((x) => x.id == oldId);
             }
             _jalurEvakuasi.sort((a, b) => a.urutan.compareTo(b.urutan));
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'jalur_pipa_gas',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _jalurPipaGas.removeWhere((x) => x.id == oldId);
+            } else {
+              final row = JalurPipaGas.fromJson(payload.newRecord);
+              final idx = _jalurPipaGas.indexWhere((x) => x.id == row.id);
+              if (idx != -1) {
+                _jalurPipaGas[idx] = row;
+              } else {
+                _jalurPipaGas.insert(0, row);
+              }
+            }
             if (mounted) setState(() {});
           },
         )
@@ -689,6 +719,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                 titikRujukan: _titikRujukan,
                 plotingItems: _activePlotingItems,
                 jalurEvakuasiList: _activeJalurEvakuasi,
+                jalurPipaGasList: _jalurPipaGas,
                 extraBottomLeftControls: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
