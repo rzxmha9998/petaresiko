@@ -47,8 +47,8 @@ export function buildBlockArrowPolygon(
   const ny = -ux;
 
   const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
-  const shaftHalfW = clamp(len * 0.055, 8.5, 16) * safeScale;
-  const headHalfW = shaftHalfW * 2.15;
+  const shaftHalfW = clamp(len * 0.07, 14, 24) * safeScale;
+  const headHalfW = shaftHalfW * 2.05;
   const headLen = Math.min(
     len * 0.55,
     clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
@@ -94,6 +94,45 @@ export function buildBlockArrowPolygon(
   ];
 }
 
+export function buildArrowFlowCenterLine(
+  startLat: number,
+  startLng: number,
+  endLat: number,
+  endLng: number,
+  scaleFactor = 1
+): [number, number][] {
+  const midLat = (startLat + endLat) / 2;
+  const kx = metersPerDegLng(midLat);
+  const dx = (endLng - startLng) * kx;
+  const dy = (endLat - startLat) * METERS_PER_DEG_LAT;
+  const len = Math.hypot(dx, dy);
+
+  if (!Number.isFinite(len) || len < 5) {
+    return [
+      [startLng, startLat],
+      [endLng, endLat],
+    ];
+  }
+
+  const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
+  const headLen = Math.min(
+    len * 0.55,
+    clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
+  );
+  const neckRatio = Math.max(0.45, (len - headLen * 0.92) / len);
+
+  return [
+    [
+      startLng + (endLng - startLng) * 0.03,
+      startLat + (endLat - startLat) * 0.03,
+    ],
+    [
+      startLng + (endLng - startLng) * neckRatio,
+      startLat + (endLat - startLat) * neckRatio,
+    ],
+  ];
+}
+
 export function buildArrowShaftCenterLine(
   startLat: number,
   startLng: number,
@@ -130,7 +169,8 @@ export function getArrowShaftMidpointLngLat(
   startLat: number,
   startLng: number,
   endLat: number,
-  endLng: number
+  endLng: number,
+  scaleFactor = 1
 ): [number, number] {
   const midLat = (startLat + endLat) / 2;
   const kx = metersPerDegLng(midLat);
@@ -142,8 +182,13 @@ export function getArrowShaftMidpointLngLat(
     return [(startLng + endLng) / 2, (startLat + endLat) / 2];
   }
 
-  const headLen = Math.min(len * 0.5, clamp(len * 0.28, 22, 56));
-  const shaftCenterFraction = Math.max(0.28, (len - headLen) * 0.5 / len);
+  const safeScale = clamp(Number.isFinite(scaleFactor) ? scaleFactor : 1, 0.35, 6);
+  const headLen = Math.min(
+    len * 0.55,
+    clamp(len * 0.28, 22, 56) * clamp(safeScale, 0.65, 2.2)
+  );
+  const neckDist = Math.max(8, len - headLen);
+  const shaftCenterFraction = Math.max(0.25, (neckDist * 0.5) / len);
   return [
     startLng + (endLng - startLng) * shaftCenterFraction,
     startLat + (endLat - startLat) * shaftCenterFraction,

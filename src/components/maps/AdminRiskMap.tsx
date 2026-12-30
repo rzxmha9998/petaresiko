@@ -5,6 +5,7 @@ import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
 import {
+  buildArrowFlowCenterLine,
   buildBlockArrowPolygon,
   computeArrowTextRotateDeg,
   getArrowAnchorLngLat,
@@ -398,8 +399,6 @@ export default function AdminRiskMap({
   titikRujukanRef.current = titikRujukan;
 
   const [styleRevision, setStyleRevision] = useState(0);
-  const [arrowZoomStep, setArrowZoomStep] = useState(14.25);
-  const lastArrowZoomStepRef = useRef(14.25);
   const is3DRef = useRef(is3D);
   const prevIs3DRef = useRef(is3D);
   is3DRef.current = is3D;
@@ -473,11 +472,6 @@ export default function AdminRiskMap({
           globalPlotingScaleRef.current
         );
         applyPlotingMarkerScale(entry.marker.getElement(), effectiveScale);
-      }
-      const quantized = Math.round(z * 4) / 4;
-      if (Math.abs(quantized - lastArrowZoomStepRef.current) >= 0.25) {
-        lastArrowZoomStepRef.current = quantized;
-        setArrowZoomStep(quantized);
       }
     };
 
@@ -887,6 +881,39 @@ export default function AdminRiskMap({
         });
       }
 
+      if (!map.getSource("jalur-evakuasi-flow-source")) {
+        map.addSource("jalur-evakuasi-flow-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "jalur-evakuasi-flow",
+          type: "line",
+          source: "jalur-evakuasi-flow-source",
+          layout: {
+            "line-cap": "butt",
+            "line-join": "round",
+          },
+          paint: {
+            "line-color": "rgba(255, 255, 255, 0.55)",
+            "line-width": [
+              "interpolate",
+              ["exponential", 2],
+              ["zoom"],
+              13,
+              ["*", 1, ["coalesce", ["get", "_flowScale"], 1]],
+              15,
+              ["*", 4, ["coalesce", ["get", "_flowScale"], 1]],
+              17,
+              ["*", 14, ["coalesce", ["get", "_flowScale"], 1]],
+              19,
+              ["*", 56, ["coalesce", ["get", "_flowScale"], 1]],
+            ],
+            "line-dasharray": [0.01, 4, 3],
+          },
+        });
+      }
+
       if (!map.getSource("jalur-evakuasi-label-source")) {
         map.addSource("jalur-evakuasi-label-source", {
           type: "geojson",
@@ -902,16 +929,16 @@ export default function AdminRiskMap({
             "text-font": ["Noto Sans Bold", "Noto Sans Regular"],
             "text-size": [
               "interpolate",
-              ["linear"],
+              ["exponential", 2],
               ["zoom"],
-              10,
-              ["*", 9.5, ["coalesce", ["get", "_textScale"], 1]],
               13,
-              ["*", 11.5, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 2, ["coalesce", ["get", "_textScale"], 1]],
               15,
-              ["*", 13.5, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 8, ["coalesce", ["get", "_textScale"], 1]],
               17,
-              ["*", 16, ["coalesce", ["get", "_textScale"], 1]],
+              ["*", 32, ["coalesce", ["get", "_textScale"], 1]],
+              19,
+              ["*", 128, ["coalesce", ["get", "_textScale"], 1]],
             ],
             "text-rotate": ["coalesce", ["get", "_textRotate"], 0],
             "text-anchor": "center",
@@ -1863,12 +1890,15 @@ export default function AdminRiskMap({
     }
   }, [plotingItems, showPlotingLayer, movingPlotingItemId, globalPlotingScale]);
 
-  // Sync Jalur Evakuasi Block Arrows + Street Labels
+  // Sync Jalur Evakuasi Block Arrows + Flow Line + Street Labels
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReadyRef.current) return;
 
     const polySrc = map.getSource("jalur-evakuasi-poly-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    const flowSrc = map.getSource("jalur-evakuasi-flow-source") as
       | maplibregl.GeoJSONSource
       | undefined;
     const labelSrc = map.getSource("jalur-evakuasi-label-source") as
@@ -1877,14 +1907,10 @@ export default function AdminRiskMap({
 
     if (!showEvacuationLayer) {
       polySrc?.setData({ type: "FeatureCollection", features: [] });
+      flowSrc?.setData({ type: "FeatureCollection", features: [] });
       labelSrc?.setData({ type: "FeatureCollection", features: [] });
       return;
     }
-
-    const zoomWidthBoost = Math.max(
-      1,
-      Math.min(4.8, Math.pow(1.62, 16 - arrowZoomStep))
-    );
 
     if (polySrc) {
       polySrc.setData({
@@ -1894,7 +1920,7 @@ export default function AdminRiskMap({
             typeof j.scale === "number" && Number.isFinite(j.scale)
               ? Math.max(0.4, Math.min(2.5, j.scale))
               : 1;
-          const totalScale = itemScale * globalEvacScale * zoomWidthBoost;
+          const totalScale = itemScale * globalEvacScale;
           return {
             type: "Feature",
             geometry: {
@@ -1917,6 +1943,36 @@ export default function AdminRiskMap({
       });
     }
 
+    if (flowSrc) {
+      flowSrc.setData({
+        type: "FeatureCollection",
+        features: jalurEvakuasiList.map((j) => {
+          const itemScale =
+            typeof j.scale === "number" && Number.isFinite(j.scale)
+              ? Math.max(0.4, Math.min(2.5, j.scale))
+              : 1;
+          const totalScale = itemScale * globalEvacScale;
+          return {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: buildArrowFlowCenterLine(
+                j.start_lat,
+                j.start_lng,
+                j.end_lat,
+                j.end_lng,
+                totalScale
+              ),
+            },
+            properties: {
+              id: j.id,
+              _flowScale: Math.max(0.45, Math.min(2.2, totalScale)),
+            },
+          };
+        }),
+      });
+    }
+
     if (labelSrc) {
       labelSrc.setData({
         type: "FeatureCollection",
@@ -1925,10 +1981,8 @@ export default function AdminRiskMap({
             typeof j.scale === "number" && Number.isFinite(j.scale)
               ? Math.max(0.4, Math.min(2.5, j.scale))
               : 1;
-          const textScale = Math.max(
-            0.65,
-            Math.min(1.6, (itemScale * globalEvacScale + 1) / 2)
-          );
+          const totalScale = itemScale * globalEvacScale;
+          const textScale = Math.max(0.45, Math.min(2.2, totalScale));
           return {
             type: "Feature",
             geometry: {
@@ -1937,7 +1991,8 @@ export default function AdminRiskMap({
                 j.start_lat,
                 j.start_lng,
                 j.end_lat,
-                j.end_lng
+                j.end_lng,
+                totalScale
               ),
             },
             properties: {
@@ -1955,12 +2010,81 @@ export default function AdminRiskMap({
         }),
       });
     }
+  }, [jalurEvakuasiList, showEvacuationLayer, styleRevision, globalEvacScale]);
+
+  // Animate Evacuation Arrow Flow Direction (~30fps, paused during PNG screenshot mode)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (
+      !map ||
+      !styleReadyRef.current ||
+      !showEvacuationLayer ||
+      evacuationCardMode ||
+      jalurEvakuasiList.length === 0
+    ) {
+      return;
+    }
+
+    const dashArraySequence: number[][] = [
+      [0.01, 4, 3],
+      [0.5, 4, 2.5],
+      [1, 4, 2],
+      [1.5, 4, 1.5],
+      [2, 4, 1],
+      [2.5, 4, 0.5],
+      [3, 4, 0.01],
+      [0.01, 0.5, 3, 3.5],
+      [0.01, 1, 3, 3],
+      [0.01, 1.5, 3, 2.5],
+      [0.01, 2, 3, 2],
+      [0.01, 2.5, 3, 1.5],
+      [0.01, 3, 3, 1],
+      [0.01, 3.5, 3, 0.5],
+    ];
+
+    let step = 0;
+    let lastTick = 0;
+    let rafId = 0;
+
+    const animate = (ts: number) => {
+      if (ts - lastTick >= 34) {
+        lastTick = ts;
+        step = (step + 1) % dashArraySequence.length;
+        try {
+          if (map.getLayer("jalur-evakuasi-flow")) {
+            map.setPaintProperty(
+              "jalur-evakuasi-flow",
+              "line-dasharray",
+              dashArraySequence[step]
+            );
+          }
+        } catch {
+          // Ignore transient style reload states
+        }
+      }
+      rafId = requestAnimationFrame(animate);
+    };
+
+    rafId = requestAnimationFrame(animate);
+    return () => {
+      cancelAnimationFrame(rafId);
+      try {
+        if (map.getLayer("jalur-evakuasi-flow")) {
+          map.setPaintProperty("jalur-evakuasi-flow", "line-dasharray", [
+            0.01,
+            4,
+            3,
+          ]);
+        }
+      } catch {
+        // Map already removed or style changing
+      }
+    };
   }, [
-    jalurEvakuasiList,
     showEvacuationLayer,
+    evacuationCardMode,
+    jalurEvakuasiList.length,
     styleRevision,
-    globalEvacScale,
-    arrowZoomStep,
   ]);
 
   // Sync Draft Pangkal Panah Evakuasi (Titik klik ke-1)
