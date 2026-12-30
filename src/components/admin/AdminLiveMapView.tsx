@@ -1900,7 +1900,7 @@ export default function AdminLiveMapView() {
                     : "bg-sky-500/20 text-sky-200"
                 }`}
               >
-                12
+                30
               </span>
             </button>
           )}

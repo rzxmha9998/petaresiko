@@ -10,6 +10,7 @@ import {
   Link2,
   Maximize2,
   RefreshCw,
+  Search,
   Settings2,
   Trash2,
   VideoOff,
@@ -21,10 +22,14 @@ import {
   buildCctvProxyUrl,
   createDefaultBundaranHiRows,
   detectStreamTypeFromUrl,
+  getBalitowerEmbedFallbackUrl,
+  getBalitowerRelayFallbackUrl,
   getShortLabelForSlot,
+  getZoneForSlot,
   isAllowedStreamHost,
   mergeWithBundaranHiRows,
   sanitizeDirectStreamUrl,
+  type BundaranHiZone,
 } from "@/lib/cctv/bundaranHiCctv";
 import { createClient } from "@/lib/supabase/client";
 import type {
@@ -37,6 +42,8 @@ interface CctvStreamPlayerProps {
   camera: CctvBundaranHiRow;
   reloadToken: number;
   paused?: boolean;
+  lazyLoad?: boolean;
+  staggerIndex?: number;
   onOpenConfig?: () => void;
   className?: string;
 }
@@ -45,28 +52,71 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
   camera,
   reloadToken,
   paused = false,
+  lazyLoad = true,
+  staggerIndex = 0,
   onOpenConfig,
   className = "",
 }: CctvStreamPlayerProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const [inViewport, setInViewport] = useState(!lazyLoad);
   const [playerState, setPlayerState] = useState<
     "idle" | "loading" | "playing" | "error"
   >("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [embedFallbackUrl, setEmbedFallbackUrl] = useState<string | null>(null);
+  const [manualRetrySeq, setManualRetrySeq] = useState(0);
 
   const safeUrl = sanitizeDirectStreamUrl(camera.stream_url);
-  const activeUrl = paused ? null : safeUrl;
+  const shouldPlay = !paused && (!lazyLoad || inViewport);
+  const activeUrl = shouldPlay ? safeUrl : null;
   const streamType = camera.stream_type ?? "hls";
+
+  useEffect(() => {
+    if (!lazyLoad) {
+      setInViewport(true);
+      return;
+    }
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInViewport(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((e) => e.isIntersecting);
+        setInViewport(visible);
+      },
+      { rootMargin: "220px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [lazyLoad]);
+
+  useEffect(() => {
+    setEmbedFallbackUrl(null);
+    setErrorMsg(null);
+  }, [safeUrl, reloadToken, manualRetrySeq]);
 
   useEffect(() => {
     const videoEl = videoRef.current;
     const imgEl = imgRef.current;
     let hls: Hls | null = null;
     let cancelled = false;
-    let usedProxyFallback = false;
+    let staggerTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanupMedia = () => {
+      if (staggerTimer) {
+        clearTimeout(staggerTimer);
+        staggerTimer = null;
+      }
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
       if (hls) {
         try {
           hls.destroy();
@@ -89,7 +139,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
       }
     };
 
-    if (!activeUrl) {
+    if (!activeUrl || embedFallbackUrl) {
       cleanupMedia();
       return cleanupMedia;
     }
@@ -102,24 +152,51 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
       return cleanupMedia;
     }
 
+    // Bangun daftar rute failover untuk HLS: Direct -> Relay PantauCCTV -> Server Proxy
+    const candidateRoutes: string[] = [activeUrl];
+    const relayUrl = getBalitowerRelayFallbackUrl(activeUrl);
+    if (relayUrl && !candidateRoutes.includes(relayUrl)) {
+      candidateRoutes.push(relayUrl);
+    }
+    if (isAllowedStreamHost(activeUrl)) {
+      const proxyUrl = buildCctvProxyUrl(activeUrl);
+      if (!candidateRoutes.includes(proxyUrl)) {
+        candidateRoutes.push(proxyUrl);
+      }
+    }
+
+    let routeIdx = 0;
+    let mediaRecoverCount = 0;
+
     const handlePlaying = () => {
       if (!cancelled) {
         setPlayerState("playing");
         setErrorMsg(null);
       }
     };
-    const handleError = () => {
+    const handleCanPlay = () => {
       if (!cancelled) {
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+      }
+    };
+    const handleError = () => {
+      if (!cancelled && routeIdx >= candidateRoutes.length - 1) {
         setPlayerState("error");
-        setErrorMsg("Stream HLS gagal dimuat");
+        setErrorMsg("Stream sedang offline / tidak merespons");
       }
     };
 
     videoEl.addEventListener("playing", handlePlaying);
+    videoEl.addEventListener("canplay", handleCanPlay);
     videoEl.addEventListener("error", handleError);
 
-    const startHls = (sourceUrl: string) => {
+    const startHlsOnRoute = (idx: number) => {
       if (cancelled) return;
+      routeIdx = idx;
+      const sourceUrl = candidateRoutes[idx];
+      if (!sourceUrl) return;
+
       if (hls) {
         try {
           hls.destroy();
@@ -133,15 +210,31 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
         hls = new Hls({
           enableWorker: true,
           lowLatencyMode: true,
-          backBufferLength: 10,
-          maxBufferLength: 15,
+          defaultAudioCodec: "mp4a.40.2",
+          liveSyncDurationCount: 3,
+          liveMaxLatencyDurationCount: 6,
+          maxBufferLength: 8,
+          maxMaxBufferLength: 14,
+          backBufferLength: 0,
+          maxBufferHole: 0.5,
+          highBufferWatchdogPeriod: 1,
+          nudgeOffset: 0.1,
+          nudgeMaxRetry: 5,
           manifestLoadingTimeOut: 12000,
-          fragLoadingTimeOut: 12000,
+          manifestLoadingMaxRetry: 4,
+          manifestLoadingRetryDelay: 600,
+          levelLoadingTimeOut: 12000,
+          levelLoadingMaxRetry: 4,
+          fragLoadingTimeOut: 15000,
+          fragLoadingMaxRetry: 5,
+          fragLoadingRetryDelay: 600,
+          startFragPrefetch: true,
         });
 
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (cancelled) return;
           setErrorMsg(null);
+          videoEl.muted = true;
           videoEl
             .play()
             .then(() => {
@@ -152,30 +245,82 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
             });
         });
 
-        hls.on(Hls.Events.ERROR, (_evt, data) => {
+        hls.on(Hls.Events.FRAG_BUFFERED, () => {
           if (cancelled) return;
-          if (data.fatal) {
-            if (
-              data.type === Hls.ErrorTypes.NETWORK_ERROR &&
-              !usedProxyFallback &&
-              isAllowedStreamHost(activeUrl)
-            ) {
-              usedProxyFallback = true;
-              startHls(buildCctvProxyUrl(activeUrl));
+          setErrorMsg(null);
+          setPlayerState("playing");
+          if (videoEl.paused) {
+            videoEl.muted = true;
+            videoEl.play().catch(() => {});
+          }
+        });
+
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (cancelled || !hls) return;
+
+          if (
+            data.details === "bufferAddCodecError" ||
+            data.details === "bufferAppendError" ||
+            data.type === Hls.ErrorTypes.MEDIA_ERROR
+          ) {
+            if (mediaRecoverCount < 3) {
+              mediaRecoverCount += 1;
+              try {
+                hls.swapAudioCodec();
+              } catch {
+                // Ignore
+              }
+              try {
+                hls.recoverMediaError();
+              } catch {
+                // Ignore
+              }
+              try {
+                hls.startLoad();
+              } catch {
+                // Ignore
+              }
               return;
             }
+          }
+
+          if (data.fatal) {
+            if (routeIdx + 1 < candidateRoutes.length) {
+              startHlsOnRoute(routeIdx + 1);
+              return;
+            }
+
+            const embedUrl = getBalitowerEmbedFallbackUrl(activeUrl);
+            if (embedUrl) {
+              try {
+                hls.destroy();
+              } catch {
+                // Ignore
+              }
+              hls = null;
+              setEmbedFallbackUrl(embedUrl);
+              setErrorMsg(null);
+              return;
+            }
+
             setPlayerState("error");
             setErrorMsg(
               data.type === Hls.ErrorTypes.NETWORK_ERROR
-                ? "Stream terputus / sedang offline"
-                : "Format stream tidak kompatibel"
+                ? "Koneksi stream terputus — mencoba ulang..."
+                : "Stream terganggu — mencoba ulang..."
             );
             try {
-              hls?.destroy();
+              hls.destroy();
             } catch {
               // Ignore
             }
             hls = null;
+
+            reconnectTimer = setTimeout(() => {
+              if (!cancelled) {
+                setManualRetrySeq((n) => n + 1);
+              }
+            }, 9000);
           }
         });
 
@@ -185,28 +330,52 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
         videoEl.src = sourceUrl;
         videoEl.play().catch(() => {});
       } else {
-        queueMicrotask(() => {
-          if (!cancelled) {
-            setPlayerState("error");
-            setErrorMsg("Browser tidak mendukung pemutaran HLS");
-          }
-        });
+        const embedUrl = getBalitowerEmbedFallbackUrl(activeUrl);
+        if (embedUrl) {
+          queueMicrotask(() => {
+            if (!cancelled) setEmbedFallbackUrl(embedUrl);
+          });
+        } else {
+          queueMicrotask(() => {
+            if (!cancelled) {
+              setPlayerState("error");
+              setErrorMsg("Browser tidak mendukung pemutaran HLS");
+            }
+          });
+        }
       }
     };
 
-    startHls(activeUrl);
+    const delayMs = lazyLoad ? (staggerIndex % 8) * 160 : 0;
+    if (delayMs > 0) {
+      staggerTimer = setTimeout(() => {
+        startHlsOnRoute(0);
+      }, delayMs);
+    } else {
+      startHlsOnRoute(0);
+    }
 
     return () => {
       cancelled = true;
       videoEl.removeEventListener("playing", handlePlaying);
+      videoEl.removeEventListener("canplay", handleCanPlay);
       videoEl.removeEventListener("error", handleError);
       cleanupMedia();
     };
-  }, [activeUrl, streamType, reloadToken]);
+  }, [
+    activeUrl,
+    streamType,
+    reloadToken,
+    manualRetrySeq,
+    embedFallbackUrl,
+    lazyLoad,
+    staggerIndex,
+  ]);
 
   if (!safeUrl) {
     return (
       <div
+        ref={containerRef}
         className={`flex flex-col items-center justify-center gap-2 bg-slate-900/95 px-3 text-center ${className}`}
       >
         <VideoOff className="h-5 w-5 text-slate-500" />
@@ -231,6 +400,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
   if (paused) {
     return (
       <div
+        ref={containerRef}
         className={`flex flex-col items-center justify-center gap-1.5 bg-slate-950 text-center ${className}`}
       >
         <Maximize2 className="h-4 w-4 text-sky-400" />
@@ -241,13 +411,28 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     );
   }
 
-  if (streamType === "iframe") {
-    const iframeKey = `${camera.slot_key}-${reloadToken}`;
+  if (!shouldPlay) {
     return (
-      <div className={`relative overflow-hidden bg-black ${className}`}>
+      <div
+        ref={containerRef}
+        className={`flex flex-col items-center justify-center gap-1 bg-slate-950 text-center ${className}`}
+      >
+        <Camera className="h-4 w-4 text-slate-600" />
+        <span className="text-[10px] text-slate-500">
+          Siaga (scroll untuk memutar)
+        </span>
+      </div>
+    );
+  }
+
+  if (streamType === "iframe" || embedFallbackUrl) {
+    const iframeUrl = embedFallbackUrl ?? safeUrl;
+    const iframeKey = `${camera.slot_key}-${reloadToken}-${manualRetrySeq}`;
+    return (
+      <div ref={containerRef} className={`relative overflow-hidden bg-black ${className}`}>
         <iframe
           key={iframeKey}
-          src={safeUrl}
+          src={iframeUrl}
           title={`${camera.nama} ${camera.kode_kamera}`}
           allow="autoplay; fullscreen"
           allowFullScreen
@@ -264,7 +449,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     const imgUrl =
       reloadToken > 0 ? `${safeUrl}${separator}_r=${reloadToken}` : safeUrl;
     return (
-      <div className={`relative overflow-hidden bg-black ${className}`}>
+      <div ref={containerRef} className={`relative overflow-hidden bg-black ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           ref={imgRef}
@@ -281,7 +466,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
           className="h-full w-full object-cover"
         />
         {playerState === "error" && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-950/85 px-2 text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/85 px-2 text-center">
             <AlertTriangle className="h-4 w-4 text-amber-400" />
             <span className="text-[10px] font-semibold text-amber-200">
               {errorMsg ?? "Stream gagal dimuat"}
@@ -293,7 +478,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
   }
 
   return (
-    <div className={`relative overflow-hidden bg-black ${className}`}>
+    <div ref={containerRef} className={`relative overflow-hidden bg-black ${className}`}>
       <video
         ref={videoRef}
         muted
@@ -304,11 +489,18 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
       />
 
       {playerState === "error" && errorMsg && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-slate-950/85 px-2 text-center">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/85 px-2 text-center">
           <AlertTriangle className="h-4 w-4 text-amber-400" />
           <span className="text-[10px] font-semibold text-amber-200">
             {errorMsg}
           </span>
+          <button
+            type="button"
+            onClick={() => setManualRetrySeq((n) => n + 1)}
+            className="cursor-pointer rounded-md border border-sky-500/40 bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-200 hover:bg-sky-500/30"
+          >
+            Coba Lagi
+          </button>
         </div>
       )}
     </div>
@@ -339,6 +531,10 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
   const [reloadTokens, setReloadTokens] = useState<Record<string, number>>({});
   const [fullscreenSlotKey, setFullscreenSlotKey] =
     useState<CctvSlotKey | null>(null);
+
+  // Filter koridor & pencarian cepat
+  const [zoneFilter, setZoneFilter] = useState<"all" | BundaranHiZone>("all");
+  const [searchTerm, setSearchTerm] = useState("");
 
   // Modal "Atur Link Stream" state
   const [configModalOpen, setConfigModalOpen] = useState(false);
@@ -531,6 +727,21 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
     }));
   };
 
+  const filteredCameras = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return cameras.filter((cam) => {
+      if (zoneFilter !== "all") {
+        const zone = getZoneForSlot(cam.slot_key, cam.nama);
+        if (zone !== zoneFilter) return false;
+      }
+      if (q) {
+        const text = `${cam.nama} ${cam.kode_kamera} ${cam.slot_key}`.toLowerCase();
+        if (!text.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [cameras, zoneFilter, searchTerm]);
+
   const configuredCount = cameras.filter((c) =>
     Boolean(sanitizeDirectStreamUrl(c.stream_url))
   ).length;
@@ -553,10 +764,10 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h2 className="truncate text-xs font-bold tracking-tight text-white sm:text-sm">
-                CCTV Bundaran HI
+                CCTV Bundaran HI &amp; Sekitar
               </h2>
               <span className="rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-300">
-                {configuredCount}/{cameras.length} Aktif
+                {configuredCount}/{cameras.length} Kamera
               </span>
               {(loading || syncingPantau) && (
                 <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
@@ -566,8 +777,8 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               )}
             </div>
             <p className="truncate text-[10px] text-slate-400">
-              Sumber PantauCCTV — Filter Koridor Bundaran HI / Jl. MH. Thamrin /
-              Kebon Kacang (Direct HLS)
+              Koridor Bundaran HI, Thamrin, Imam Bonjol, UOB, Sarinah, Kebon
+              Kacang &amp; Dukuh Atas (Auto Failover + Lazy Viewport)
             </p>
           </div>
         </div>
@@ -577,7 +788,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
             type="button"
             onClick={() => void handleSyncPantauCctv()}
             disabled={syncingPantau}
-            title="Ambil ulang daftar kamera terbaru sekitar Bundaran HI dari pantaucctv.com/?city=jakarta"
+            title="Sinkronkan ulang daftar kamera terbaru sekitar Bundaran HI dari pantaucctv.com/?city=jakarta"
             className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
           >
             <CloudDownload
@@ -637,6 +848,45 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         </div>
       </div>
 
+      {/* Subbar Filter Zona & Cari Kamera */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/90 px-3 py-1.5 sm:px-4">
+        <div className="thin-scroll flex items-center gap-1.5 overflow-x-auto">
+          {[
+            { id: "all" as const, label: `Semua (${cameras.length})` },
+            { id: "ring1" as const, label: "Ring 1 HI & Imam Bonjol" },
+            { id: "thamrin" as const, label: "Thamrin • UOB • Sarinah • Dukuh Atas" },
+            { id: "sekitar" as const, label: "Kebon Kacang • Johar • Wahid Hasyim" },
+          ].map((tab) => {
+            const active = zoneFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setZoneFilter(tab.id)}
+                className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+                  active
+                    ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/45"
+                    : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full sm:w-52">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Cari jalan / titik CCTV..."
+            className="w-full rounded-md border border-slate-800 bg-slate-900 py-1 pl-7 pr-2.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
       {/* Supabase error banner (only shown if Supabase/sync query itself failed) */}
       {dbError && (
         <div className="flex items-center gap-2 border-b border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-200 sm:px-4">
@@ -647,94 +897,102 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
 
       {/* Camera Grid (4-col Desktop, 2-col Tablet, 1-col Mobile) */}
       <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-          {cameras.map((cam) => {
-            const isCctv01 = cam.kode_kamera === "CCTV-01";
-            const hasStream = Boolean(sanitizeDirectStreamUrl(cam.stream_url));
-            const isStreamingInFullscreen = fullscreenSlotKey === cam.slot_key;
-            const shortLabel = getShortLabelForSlot(cam.slot_key, cam.nama);
+        {filteredCameras.length === 0 ? (
+          <div className="flex h-full items-center justify-center text-xs text-slate-400">
+            Tidak ada kamera yang cocok dengan filter pencarian.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {filteredCameras.map((cam, idx) => {
+              const isCctv01 = cam.kode_kamera === "CCTV-01";
+              const hasStream = Boolean(sanitizeDirectStreamUrl(cam.stream_url));
+              const isStreamingInFullscreen = fullscreenSlotKey === cam.slot_key;
+              const shortLabel = getShortLabelForSlot(cam.slot_key, cam.nama);
 
-            return (
-              <div
-                key={cam.slot_key}
-                className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-md transition-colors hover:border-slate-700"
-              >
-                <div className="relative aspect-video w-full bg-black">
-                  <CctvStreamPlayer
-                    camera={cam}
-                    reloadToken={reloadTokens[cam.slot_key] ?? 0}
-                    paused={isStreamingInFullscreen}
-                    onOpenConfig={openConfigModal}
-                    className="h-full w-full"
-                  />
+              return (
+                <div
+                  key={cam.slot_key}
+                  className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-md transition-colors hover:border-slate-700"
+                >
+                  <div className="relative aspect-video w-full bg-black">
+                    <CctvStreamPlayer
+                      camera={cam}
+                      reloadToken={reloadTokens[cam.slot_key] ?? 0}
+                      paused={isStreamingInFullscreen}
+                      lazyLoad
+                      staggerIndex={idx}
+                      onOpenConfig={openConfigModal}
+                      className="h-full w-full"
+                    />
 
-                  {/* Top overlay badges */}
-                  <div className="pointer-events-none absolute left-2 right-2 top-2 flex items-center justify-between gap-1.5">
-                    <span
-                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold shadow ${
-                        isCctv01
-                          ? "bg-sky-500/90 text-slate-950"
-                          : "bg-amber-400/90 text-slate-950"
-                      }`}
-                    >
-                      {cam.kode_kamera}
-                    </span>
-
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
-                        hasStream
-                          ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                          : "bg-slate-900/80 text-slate-400 ring-1 ring-white/10"
-                      }`}
-                    >
+                    {/* Top overlay badges */}
+                    <div className="pointer-events-none absolute left-2 right-2 top-2 flex items-center justify-between gap-1.5">
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          hasStream ? "bg-emerald-400" : "bg-slate-500"
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold shadow ${
+                          isCctv01
+                            ? "bg-sky-500/90 text-slate-950"
+                            : "bg-amber-400/90 text-slate-950"
                         }`}
-                      />
-                      {hasStream ? cam.stream_type.toUpperCase() : "Kosong"}
-                    </span>
+                      >
+                        {cam.kode_kamera}
+                      </span>
+
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                          hasStream
+                            ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
+                            : "bg-slate-900/80 text-slate-400 ring-1 ring-white/10"
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            hasStream ? "bg-emerald-400" : "bg-slate-500"
+                          }`}
+                        />
+                        {hasStream ? cam.stream_type.toUpperCase() : "Kosong"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Card Footer */}
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="truncate text-[10.5px] font-bold text-slate-100"
+                        title={`${cam.nama} — ${cam.kode_kamera}`}
+                      >
+                        {cam.nama}
+                      </p>
+                      <p className="truncate text-[9.5px] text-slate-400">
+                        {shortLabel} • {cam.kode_kamera}
+                      </p>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => bumpCameraReload(cam.slot_key)}
+                        title="Refresh stream kamera ini"
+                        className="btn-tactile inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 hover:text-white"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFullscreenSlotKey(cam.slot_key)}
+                        title="Perbesar tampilan kamera"
+                        className="btn-tactile inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/15 px-2 text-[10.5px] font-bold text-sky-300 hover:bg-sky-500/25"
+                      >
+                        <Maximize2 className="h-3 w-3" />
+                        <span>Perbesar</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
-
-                {/* Card Footer */}
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="truncate text-[10.5px] font-bold text-slate-100"
-                      title={`${cam.nama} — ${cam.kode_kamera}`}
-                    >
-                      {cam.nama}
-                    </p>
-                    <p className="truncate text-[9.5px] text-slate-400">
-                      {shortLabel} • {cam.kode_kamera}
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => bumpCameraReload(cam.slot_key)}
-                      title="Refresh stream kamera ini"
-                      className="btn-tactile inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 hover:text-white"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFullscreenSlotKey(cam.slot_key)}
-                      title="Perbesar tampilan kamera"
-                      className="btn-tactile inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/15 px-2 text-[10.5px] font-bold text-sky-300 hover:bg-sky-500/25"
-                    >
-                      <Maximize2 className="h-3 w-3" />
-                      <span>Perbesar</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Modal Fullscreen Kamera */}
@@ -803,6 +1061,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               <CctvStreamPlayer
                 camera={fullscreenCamera}
                 reloadToken={reloadTokens[fullscreenCamera.slot_key] ?? 0}
+                lazyLoad={false}
                 onOpenConfig={() => {
                   setFullscreenSlotKey(null);
                   openConfigModal();
@@ -846,8 +1105,8 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                   >
                     pantaucctv.com/?city=jakarta
                   </a>{" "}
-                  (filter koridor Bundaran HI / Jl. MH. Thamrin). Admin dapat
-                  mengubah atau mengganti link kapan saja.
+                  (radius Bundaran HI / Jl. MH. Thamrin). Admin dapat mengubah
+                  atau mengganti link kapan saja.
                 </p>
               </div>
               <button

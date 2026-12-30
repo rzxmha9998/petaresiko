@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
+  BUNDARAN_HI_CENTER,
   PANTAU_CCTV_JAKARTA_URL,
   detectStreamTypeFromUrl,
+  haversineDistanceMeters,
   isAllowedStreamHost,
   isPantauCctvBundaranHiMatch,
 } from "@/lib/cctv/bundaranHiCctv";
@@ -29,6 +31,11 @@ const SEARCH_QUERIES = [
   "kebon kacang",
   "uob",
   "sarinah",
+  "menteng",
+  "gondangdia",
+  "kebon melati",
+  "dukuh atas",
+  "sudirman",
 ] as const;
 
 function extractCameraCode(name: string, id: string): string {
@@ -39,8 +46,12 @@ function extractCameraCode(name: string, id: string): string {
   return "CCTV-01";
 }
 
-function cleanCameraTitle(name: string): string {
-  return name.replace(/\s*[—-]\s*Sudut\s*\d+\s*$/i, "").trim();
+function cleanCameraTitle(name: string, location?: string | null): string {
+  const base = name.replace(/\s*[—-]\s*Sudut\s*\d+\s*$/i, "").trim();
+  if (location && !base.toLowerCase().includes("jl.") && location.length < 48) {
+    return `${base} (${location.trim()})`;
+  }
+  return base;
 }
 
 async function fetchPantauCctvBundaranHi() {
@@ -71,23 +82,31 @@ async function fetchPantauCctvBundaranHi() {
     })
   );
 
-  // Prioritaskan kamera terdekat ke Bundaran HI (-6.1950, 106.8230)
-  const hiLat = -6.195;
-  const hiLng = 106.823;
   const sorted = Array.from(byId.values())
     .map((item) => {
       const rawUrl = (item.stream_url ?? "").trim();
       const resolvedUrl = rawUrl.startsWith("/")
         ? `https://pantaucctv.com${rawUrl}`
         : rawUrl;
-      const lat = typeof item.latitude === "number" ? item.latitude : hiLat;
-      const lng = typeof item.longitude === "number" ? item.longitude : hiLng;
-      const distSq = (lat - hiLat) ** 2 + (lng - hiLng) ** 2;
-      return { item, resolvedUrl, distSq };
+      const lat =
+        typeof item.latitude === "number"
+          ? item.latitude
+          : BUNDARAN_HI_CENTER.lat;
+      const lng =
+        typeof item.longitude === "number"
+          ? item.longitude
+          : BUNDARAN_HI_CENTER.lng;
+      const dist = haversineDistanceMeters(
+        BUNDARAN_HI_CENTER.lat,
+        BUNDARAN_HI_CENTER.lng,
+        lat,
+        lng
+      );
+      return { item, resolvedUrl, dist };
     })
     .filter((entry) => Boolean(isAllowedStreamHost(entry.resolvedUrl)))
-    .sort((a, b) => a.distSq - b.distSq)
-    .slice(0, 12);
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 32);
 
   return sorted.map((entry, idx) => {
     const rawName = entry.item.name?.trim() || entry.item.id;
@@ -99,7 +118,7 @@ async function fetchPantauCctvBundaranHi() {
 
     return {
       slot_key: entry.item.id.slice(0, 64),
-      nama: cleanCameraTitle(rawName),
+      nama: cleanCameraTitle(rawName, entry.item.location),
       kode_kamera: extractCameraCode(rawName, entry.item.id),
       urutan: idx + 1,
       stream_url: entry.resolvedUrl,
