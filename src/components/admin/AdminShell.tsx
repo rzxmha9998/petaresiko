@@ -73,23 +73,21 @@ export default function AdminShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-[#090b0f] text-zinc-100">
+    <div className="flex h-dvh w-full overflow-hidden bg-slate-950 text-slate-100">
       {/* Collapsible Desktop Sidebar */}
       <aside
-        className={`hidden shrink-0 flex-col border-r border-zinc-800 bg-[#0d1118] transition-[width] duration-200 lg:flex ${
-          collapsed ? "w-16" : "w-60"
+        className={`hidden shrink-0 flex-col border-r border-slate-800/80 bg-slate-900/75 backdrop-blur-md transition-[width] duration-200 lg:flex ${
+          collapsed ? "w-16" : "w-64"
         }`}
       >
-        <div className="flex h-14 items-center justify-between border-b border-zinc-800 px-3">
-          {!collapsed && (
-            <div className="min-w-0 overflow-hidden">
-              <BrandLogo size="sm" />
-            </div>
-          )}
+        <div className="flex h-16 items-center justify-between gap-2 border-b border-slate-800/80 px-3">
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <BrandLogo size="sm" iconOnly={collapsed} />
+          </div>
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
-            className="btn-tactile ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-zinc-800 bg-[#121722] text-zinc-400 hover:text-zinc-100"
+            className="btn-tactile flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-800 bg-slate-900/90 text-slate-400 transition-colors hover:border-slate-700 hover:text-white"
             title={collapsed ? "Perluas Sidebar" : "Ciutkan Sidebar"}
           >
             {collapsed ? (
@@ -100,34 +98,44 @@ export default function AdminShell({ children }: { children: ReactNode }) {
           </button>
         </div>
 
-        <nav className="flex-1 space-y-1 p-2.5" aria-label="Navigasi Admin">
+        <nav className="flex-1 space-y-1.5 p-2.5" aria-label="Navigasi Admin">
           <Link
             href="/admin"
-            className={`btn-tactile flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold ${
+            className={`btn-tactile relative flex items-center gap-3 overflow-hidden rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors ${
               !isMapRoute
-                ? "border border-zinc-700 bg-[#171d2a] text-white"
-                : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+                ? "border border-slate-700/80 bg-slate-900/95 text-white shadow-sm"
+                : "border border-transparent text-slate-400 hover:bg-slate-900/60 hover:text-slate-100"
             }`}
             title="Dashboard"
           >
-            <LayoutDashboard className="h-4 w-4 shrink-0 text-sky-400" />
+            {!isMapRoute && (
+              <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-sky-400" />
+            )}
+            <LayoutDashboard
+              className={`h-4 w-4 shrink-0 ${!isMapRoute ? "text-sky-400" : "text-slate-400"}`}
+            />
             {!collapsed && <span>Dashboard</span>}
           </Link>
 
           <Link
             href="/admin/peta"
-            className={`btn-tactile flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold ${
+            className={`btn-tactile relative flex items-center gap-3 overflow-hidden rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors ${
               isMapRoute
-                ? "border border-zinc-700 bg-[#171d2a] text-white"
-                : "text-zinc-400 hover:bg-[#121722] hover:text-zinc-200"
+                ? "border border-slate-700/80 bg-slate-900/95 text-white shadow-sm"
+                : "border border-transparent text-slate-400 hover:bg-slate-900/60 hover:text-slate-100"
             }`}
             title="Peta Live"
           >
-            <MapIcon className="h-4 w-4 shrink-0 text-emerald-400" />
+            {isMapRoute && (
+              <span className="absolute left-0 top-1/2 h-5 w-1 -translate-y-1/2 rounded-r-full bg-emerald-400" />
+            )}
+            <MapIcon
+              className={`h-4 w-4 shrink-0 ${isMapRoute ? "text-emerald-400" : "text-slate-400"}`}
+            />
             {!collapsed && (
               <span className="flex flex-1 items-center justify-between">
                 <span>Peta Live</span>
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
                   {onlineOfficers.length}
                 </span>
               </span>
@@ -135,11 +143,11 @@ export default function AdminShell({ children }: { children: ReactNode }) {
           </Link>
         </nav>
 
-        <div className="border-t border-zinc-800 p-2.5 space-y-1.5">
+        <div className="space-y-1.5 border-t border-slate-800/80 p-2.5">
           <button
             type="button"
             onClick={() => setShowCreateOfficer(true)}
-            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-zinc-800 bg-[#121722] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-zinc-700 hover:bg-[#171d2a]"
+            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-slate-800/90 bg-slate-900/75 px-3 py-2 text-xs font-semibold text-slate-200 transition-colors hover:border-slate-700 hover:bg-slate-800/80"
             title="Tambah Petugas"
           >
             <UserPlus className="h-4 w-4 shrink-0 text-sky-400" />
@@ -149,7 +157,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => void logout()}
-            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20"
+            className="btn-tactile flex w-full cursor-pointer items-center gap-3 rounded-xl border border-red-500/25 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 transition-colors hover:border-red-500/40 hover:bg-red-500/20"
             title="Logout"
           >
             <LogOut className="h-4 w-4 shrink-0" />
@@ -161,54 +169,63 @@ export default function AdminShell({ children }: { children: ReactNode }) {
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-zinc-800 bg-[#0d1118] px-3 sm:px-5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="lg:hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-800/80 bg-slate-900/75 px-3 backdrop-blur-md sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="min-w-0 lg:hidden">
               <BrandLogo size="sm" />
             </div>
             <div className="hidden lg:block">
-              <h1 className="text-sm font-bold tracking-tight text-zinc-100">
+              <h1 className="text-sm font-bold tracking-tight text-white">
                 SiagaGIS • {pageTitle}
               </h1>
-              <p className="text-[10.5px] leading-tight text-zinc-400">
-                Sistem Informasi Geografis Siaga Risiko
+              <p className="text-[11px] leading-tight text-slate-400">
+                Sistem Informasi Geografis Siaga Risiko • PK3D DKI Jakarta
               </p>
             </div>
-            <span
-              className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                realtimeStatus === "connected"
-                  ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
-                  : "border-amber-500/35 bg-amber-500/10 text-amber-300"
-              }`}
-            >
-              <Radio className="h-2.5 w-2.5 animate-pulse" />
-              {onlineOfficers.length} Live
-            </span>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <span className="hidden text-[11px] text-zinc-400 sm:inline">
-              Terakhir diperbarui:{" "}
-              <strong className="font-mono text-zinc-200">
-                {formatWibClock(lastRefreshedAt)}
-              </strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => void refreshAll()}
-              disabled={refreshing}
-              className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-[#121722] px-2.5 py-1.5 text-xs font-semibold text-zinc-200 hover:border-zinc-700 disabled:opacity-50"
-              title="Refresh Data Sekarang"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 text-sky-400 ${refreshing ? "animate-spin" : ""}`}
-              />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
+            <div className="inline-flex h-9 items-center gap-1 rounded-full border border-slate-800 bg-slate-900 px-1.5 shadow-sm">
+              <span
+                className={`inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-bold uppercase tracking-wider tabular-nums ${
+                  realtimeStatus === "connected"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : "bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                <Radio className="h-3 w-3 animate-pulse" />
+                <span>{onlineOfficers.length} LIVE</span>
+              </span>
+
+              <span className="hidden h-4 w-px bg-slate-800 sm:inline-block" />
+
+              <span className="hidden items-center gap-1.5 px-2.5 text-[11px] text-slate-400 md:inline-flex">
+                <span>Diperbarui</span>
+                <strong className="font-mono font-semibold tabular-nums text-slate-200">
+                  {formatWibClock(lastRefreshedAt)}
+                </strong>
+              </span>
+
+              <span className="hidden h-4 w-px bg-slate-800 md:inline-block" />
+
+              <button
+                type="button"
+                onClick={() => void refreshAll()}
+                disabled={refreshing}
+                className="btn-tactile inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-slate-200 transition-colors hover:bg-slate-800 disabled:opacity-50"
+                title="Refresh Data Sekarang"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-sky-400 ${refreshing ? "animate-spin" : ""}`}
+                />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowCreateOfficer(true)}
-              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-800 bg-[#121722] p-1.5 text-sky-400 lg:hidden"
+              className="btn-tactile inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-slate-800 bg-slate-900 text-sky-400 hover:border-slate-700 lg:hidden"
               title="Tambah Petugas"
             >
               <UserPlus className="h-4 w-4" />
@@ -216,7 +233,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => void logout()}
-              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 p-1.5 text-red-300 lg:hidden"
+              className="btn-tactile inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 lg:hidden"
               title="Logout"
             >
               <LogOut className="h-4 w-4" />
@@ -233,12 +250,12 @@ export default function AdminShell({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Navigasi Mobile"
-        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-2 border-t border-zinc-800 bg-[#0d1118] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid h-14 grid-cols-2 border-t border-slate-800/80 bg-slate-900/90 backdrop-blur-md lg:hidden"
       >
         <Link
           href="/admin"
           className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
-            !isMapRoute ? "text-sky-400" : "text-zinc-400"
+            !isMapRoute ? "text-sky-400" : "text-slate-400"
           }`}
         >
           <LayoutDashboard className="h-4 w-4" />
@@ -246,8 +263,8 @@ export default function AdminShell({ children }: { children: ReactNode }) {
         </Link>
         <Link
           href="/admin/peta"
-          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold ${
-            isMapRoute ? "text-emerald-400" : "text-zinc-400"
+          className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tabular-nums ${
+            isMapRoute ? "text-emerald-400" : "text-slate-400"
           }`}
         >
           <MapIcon className="h-4 w-4" />

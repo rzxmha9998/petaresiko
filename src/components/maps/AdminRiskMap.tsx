@@ -132,6 +132,7 @@ export interface MapFlyTarget {
   lat: number;
   lng: number;
   zoom?: number;
+  bearing?: number;
   seq: number;
 }
 
@@ -1805,6 +1806,9 @@ export default function AdminRiskMap({
       center: [flyTarget.lng, flyTarget.lat],
       zoom: flyTarget.zoom ?? 15.5,
       pitch: is3DRef.current ? 58 : 0,
+      ...(typeof flyTarget.bearing === "number"
+        ? { bearing: flyTarget.bearing }
+        : {}),
       duration: 850,
     });
   }, [flyTarget]);

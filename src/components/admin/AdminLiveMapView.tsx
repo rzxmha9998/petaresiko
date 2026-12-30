@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Building2,
+  ChevronDown,
   Compass,
   Crosshair,
   ExternalLink,
@@ -34,6 +35,7 @@ import {
   RotateCw,
   Route,
   Search,
+  SlidersHorizontal,
   TrafficCone,
   Trash2,
   Undo2,
@@ -157,6 +159,12 @@ export default function AdminLiveMapView() {
   const [drawerTab, setDrawerTab] = useState<
     "petugas" | "ploting" | "radar" | "pipa"
   >("petugas");
+  const [layerPopoverOpen, setLayerPopoverOpen] = useState(false);
+  const [cameraPopoverOpen, setCameraPopoverOpen] = useState(false);
+  const [kegiatanPopoverOpen, setKegiatanPopoverOpen] = useState(false);
+  const topLeftZoneRef = useRef<HTMLDivElement | null>(null);
+  const topRightZoneRef = useRef<HTMLDivElement | null>(null);
+  const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
 
@@ -355,6 +363,85 @@ export default function AdminLiveMapView() {
       (j) => j.kegiatan_id === activeKegiatan.id || j.kegiatan_id === null
     );
   }, [jalurEvakuasiList, activeKegiatan]);
+
+  const activeLayerCount = useMemo(
+    () =>
+      [
+        showRiskLayer,
+        showRadarLayer,
+        showTraffic,
+        showGasPipelineLayer,
+        showGovHospitalLayer,
+        showPrivateHospitalLayer,
+        showClinicLayer,
+        showPlotingLayer,
+        showEvacuationLayer,
+      ].filter(Boolean).length,
+    [
+      showRiskLayer,
+      showRadarLayer,
+      showTraffic,
+      showGasPipelineLayer,
+      showGovHospitalLayer,
+      showPrivateHospitalLayer,
+      showClinicLayer,
+      showPlotingLayer,
+      showEvacuationLayer,
+    ]
+  );
+
+  useEffect(() => {
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (
+        kegiatanPopoverOpen &&
+        topLeftZoneRef.current &&
+        !topLeftZoneRef.current.contains(target)
+      ) {
+        setKegiatanPopoverOpen(false);
+      }
+      if (
+        (layerPopoverOpen || cameraPopoverOpen) &&
+        topRightZoneRef.current &&
+        !topRightZoneRef.current.contains(target)
+      ) {
+        setLayerPopoverOpen(false);
+        setCameraPopoverOpen(false);
+      }
+      if (
+        (plotPickerOpen || gasPickerOpen) &&
+        bottomDockRef.current &&
+        !bottomDockRef.current.contains(target)
+      ) {
+        setPlotPickerOpen(false);
+        setGasPickerOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLayerPopoverOpen(false);
+        setCameraPopoverOpen(false);
+        setKegiatanPopoverOpen(false);
+        setPlotPickerOpen(false);
+        setGasPickerOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [
+    kegiatanPopoverOpen,
+    layerPopoverOpen,
+    cameraPopoverOpen,
+    plotPickerOpen,
+    gasPickerOpen,
+  ]);
 
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const [routeOfficerId, setRouteOfficerId] = useState<string | null>(null);
@@ -1551,13 +1638,19 @@ export default function AdminLiveMapView() {
         </>
       )}
 
-      {/* Top-Left Floating Drawer Toggle */}
+      {/* ZONA 1 — Kiri Atas (Konteks: Panel Kontrol, Kegiatan Ploting Aktif, Mode Briefing) */}
       {!briefingMode && !evacuationCardMode && (
-        <div className="no-print no-export panel-enter absolute left-2.5 top-2.5 z-[400] flex flex-wrap items-center gap-1.5">
+        <div
+          ref={topLeftZoneRef}
+          className="no-print no-export panel-enter absolute left-3 top-3 z-[415] flex max-w-[calc(100%-11.5rem)] flex-wrap items-center gap-2 sm:max-w-[55vw]"
+        >
           <button
             type="button"
-            onClick={() => setDrawerOpen((v) => !v)}
-            className="btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-xs font-bold text-zinc-100 shadow-xl hover:border-zinc-600"
+            onClick={() => {
+              setKegiatanPopoverOpen(false);
+              setDrawerOpen((v) => !v);
+            }}
+            className="btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-white/25 hover:bg-slate-900"
           >
             {drawerOpen ? (
               <PanelLeftClose className="h-4 w-4 text-sky-400" />
@@ -1565,296 +1658,800 @@ export default function AdminLiveMapView() {
               <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
             )}
             <span>Panel Kontrol</span>
-            <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-400">
+            <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
               {onlineOfficers.length}
             </span>
           </button>
 
-          {isPickingRadar && (
-            <div className="rounded-xl border border-amber-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-amber-300 shadow-xl">
-              Klik peta untuk pilih pusat 3 cincin radar
-            </div>
-          )}
-          {isPlottingRujukan && (
-            <div className="flex items-center gap-2 rounded-xl border border-sky-500/50 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-sky-300 shadow-xl">
-              <span>Klik lokasi di peta untuk plot titik rujukan</span>
-              <button
-                type="button"
-                onClick={() => setIsPlottingRujukan(false)}
-                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
-          {activePlotingType && (
-            <div className="flex items-center gap-2 rounded-xl border border-teal-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-teal-300 shadow-xl">
-              <span>
-                Klik peta untuk menaruh{" "}
-                <b className="text-white">
-                  {getPlotingAssetMeta(activePlotingType).label}
-                </b>
-              </span>
-              <button
-                type="button"
-                onClick={() => setActivePlotingType(null)}
-                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
-          {movingPlotingItemId && (
-            <div className="flex items-center gap-2 rounded-xl border border-sky-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-sky-300 shadow-xl">
-              <span>Klik peta atau seret marker untuk memindahkan posisi</span>
-              <button
-                type="button"
-                onClick={() => setMovingPlotingItemId(null)}
-                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
-          {isUnlockDragPloting && !movingPlotingItemId && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-amber-300 shadow-xl">
-              <Unlock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-              <span>Mode Geser Ploting Aktif — seret ikon di peta untuk memindah</span>
-              <button
-                type="button"
-                onClick={() => setIsUnlockDragPloting(false)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded bg-amber-500 px-2 py-0.5 text-[10.5px] font-bold text-zinc-950 hover:bg-amber-400"
-              >
-                <Lock className="h-3 w-3" />
-                <span>Kunci</span>
-              </button>
-            </div>
-          )}
-          {isPickingEvacuation && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-500/70 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-rose-200 shadow-xl">
-              <span>
-                {isPickingEvacuation === "start" ? (
-                  <>
-                    Langkah 1/2: Klik <b className="text-white">titik pangkal</b>{" "}
-                    panah evakuasi di peta
-                  </>
-                ) : (
-                  <>
-                    Langkah 2/2: Klik{" "}
-                    <b className="text-white">ujung arah keluar</b> panah evakuasi
-                  </>
-                )}
-              </span>
+          {/* Pill Pemilih Kegiatan Ploting Aktif */}
+          <div className="relative">
+            {kegiatanPlotingList.length > 0 && activeKegiatan ? (
               <button
                 type="button"
                 onClick={() => {
-                  setIsPickingEvacuation(null);
-                  setDraftEvacStart(null);
+                  setLayerPopoverOpen(false);
+                  setCameraPopoverOpen(false);
+                  setKegiatanPopoverOpen((v) => !v);
                 }}
-                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-teal-300 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/40"
+                title="Pilih atau buat Kegiatan Ploting aktif"
               >
-                Batal
+                <Flag className="h-3.5 w-3.5 shrink-0" />
+                <span className="max-w-[140px] truncate sm:max-w-[200px]">
+                  {activeKegiatan.nama_kegiatan}
+                </span>
+                <span className="rounded-md bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-teal-200">
+                  {activePlotingItems.length}
+                </span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${
+                    kegiatanPopoverOpen ? "rotate-180" : ""
+                  }`}
+                />
               </button>
-            </div>
-          )}
-          {isDrawingGasPipeline && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-yellow-500/70 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-yellow-200 shadow-xl">
-              <Flame className="h-3.5 w-3.5 shrink-0 text-yellow-400" />
-              <span>
-                Klik peta sepanjang jalur pipa gas (
-                <b className="text-white">{draftGasPoints.length} titik</b>)
-              </span>
+            ) : (
               <button
                 type="button"
-                disabled={draftGasPoints.length === 0}
-                onClick={() => setDraftGasPoints((prev) => prev.slice(0, -1))}
-                className="inline-flex cursor-pointer items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-[10.5px] text-zinc-200 hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={handleOpenCreateKegiatan}
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-teal-500/35 bg-slate-900/85 px-3 py-2 text-xs font-bold text-teal-300 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/60"
               >
-                <Undo2 className="h-3 w-3" />
-                Undo
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>Buat Kegiatan</span>
               </button>
-              <button
-                type="button"
-                disabled={draftGasPoints.length < 2}
-                onClick={handleFinishDrawGasPipeline}
-                className="cursor-pointer rounded bg-yellow-400 px-2.5 py-0.5 text-[10.5px] font-bold text-zinc-950 hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                Simpan Jalur
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDrawingGasPipeline(false);
-                  setDraftGasPoints([]);
-                }}
-                className="cursor-pointer rounded bg-zinc-800 px-2 py-0.5 text-[10.5px] text-zinc-200 hover:bg-zinc-700"
-              >
-                Batal
-              </button>
-            </div>
-          )}
-          {!drawerOpen &&
-            activeKegiatan &&
-            !isPickingRadar &&
-            !isPlottingRujukan &&
-            !activePlotingType &&
-            !isPickingEvacuation &&
-            !isDrawingGasPipeline &&
-            !movingPlotingItemId && (
-              <div className="flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-[#0d1118]/95 px-2.5 py-1.5 text-[11px] shadow-xl">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(true);
-                    setDrawerTab("ploting");
-                  }}
-                  className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-teal-300 hover:text-teal-200"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                  <span>PLOTING {activeKegiatan.nama_kegiatan}</span>
-                  <span className="rounded bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] text-teal-200">
-                    {activePlotingItems.length}
+            )}
+
+            {kegiatanPopoverOpen && kegiatanPlotingList.length > 0 && (
+              <div className="panel-enter absolute left-0 top-full z-[460] mt-2 w-64 rounded-2xl border border-white/10 bg-slate-900/90 p-2 shadow-2xl backdrop-blur-md">
+                <div className="mb-1.5 flex items-center justify-between px-2 py-1">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+                    Kegiatan Ploting
                   </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBriefingMode(true)}
-                  className="cursor-pointer rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200 hover:bg-white/20"
-                  title="Buka Mode Briefing (Print / Screenshot)"
-                >
-                  Briefing
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKegiatanPopoverOpen(false);
+                      handleOpenCreateKegiatan();
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 hover:bg-teal-500/25"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Baru</span>
+                  </button>
+                </div>
+                <div className="thin-scroll max-h-56 space-y-1 overflow-y-auto">
+                  {kegiatanPlotingList.map((k) => {
+                    const selected = k.id === activeKegiatan?.id;
+                    const count = plotingItems.filter(
+                      (i) => i.kegiatan_id === k.id
+                    ).length;
+                    return (
+                      <button
+                        key={k.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveKegiatanId(k.id);
+                          setKegiatanPopoverOpen(false);
+                          handleFocusKegiatan(k);
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                          selected
+                            ? "border border-teal-500/40 bg-teal-500/15 font-bold text-teal-200"
+                            : "text-slate-300 hover:bg-white/5 hover:text-white"
+                        }`}
+                      >
+                        <span className="truncate">{k.nama_kegiatan}</span>
+                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-300">
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-1.5 border-t border-white/10 pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKegiatanPopoverOpen(false);
+                      setDrawerOpen(true);
+                      setDrawerTab("ploting");
+                    }}
+                    className="w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-center text-[11px] font-semibold text-sky-300 hover:bg-white/5"
+                  >
+                    Kelola di Panel Kontrol
+                  </button>
+                </div>
               </div>
             )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setLayerPopoverOpen(false);
+              setCameraPopoverOpen(false);
+              setKegiatanPopoverOpen(false);
+              setBriefingMode(true);
+            }}
+            className="btn-tactile hidden cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/50 hover:text-teal-300 sm:inline-flex"
+            title="Buka Mode Briefing Bersih (Print / Screenshot)"
+          >
+            <Printer className="h-3.5 w-3.5 text-teal-400" />
+            <span>Mode Briefing</span>
+          </button>
         </div>
       )}
 
-      {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar (2 Baris Rapi, Anti-Menciut) */}
+      {/* Prompt Mode Interaktif (Top-Center, tidak menumpuk di sisi kiri/kanan) */}
+      {!briefingMode &&
+        !evacuationCardMode &&
+        (isPickingRadar ||
+          isPlottingRujukan ||
+          activePlotingType ||
+          movingPlotingItemId ||
+          isUnlockDragPloting ||
+          isPickingEvacuation ||
+          isDrawingGasPipeline) && (
+          <div className="no-print no-export panel-enter absolute left-1/2 top-16 z-[412] flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-col items-center gap-1.5 sm:top-3">
+            {isPickingRadar && (
+              <div className="rounded-xl border border-amber-500/50 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-amber-300 shadow-xl backdrop-blur-md">
+                Klik peta untuk pilih pusat 3 cincin radar
+              </div>
+            )}
+            {isPlottingRujukan && (
+              <div className="flex items-center gap-2 rounded-xl border border-sky-500/50 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-sky-300 shadow-xl backdrop-blur-md">
+                <span>Klik lokasi di peta untuk plot titik rujukan</span>
+                <button
+                  type="button"
+                  onClick={() => setIsPlottingRujukan(false)}
+                  className="cursor-pointer rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+            {activePlotingType && (
+              <div className="flex items-center gap-2 rounded-xl border border-teal-500/60 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-teal-300 shadow-xl backdrop-blur-md">
+                <span>
+                  Klik peta untuk menaruh{" "}
+                  <b className="text-white">
+                    {getPlotingAssetMeta(activePlotingType).label}
+                  </b>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActivePlotingType(null)}
+                  className="cursor-pointer rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+            {movingPlotingItemId && (
+              <div className="flex items-center gap-2 rounded-xl border border-sky-500/60 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-sky-300 shadow-xl backdrop-blur-md">
+                <span>Klik peta atau seret marker untuk memindahkan posisi</span>
+                <button
+                  type="button"
+                  onClick={() => setMovingPlotingItemId(null)}
+                  className="cursor-pointer rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+            {isUnlockDragPloting && !movingPlotingItemId && (
+              <div className="flex items-center gap-2 rounded-xl border border-amber-500/60 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-amber-300 shadow-xl backdrop-blur-md">
+                <Unlock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span>
+                  Mode Geser Ploting Aktif — seret ikon di peta untuk memindah
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsUnlockDragPloting(false)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-amber-500 px-2 py-0.5 text-[10.5px] font-bold text-slate-950 hover:bg-amber-400"
+                >
+                  <Lock className="h-3 w-3" />
+                  <span>Kunci</span>
+                </button>
+              </div>
+            )}
+            {isPickingEvacuation && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-500/70 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-rose-200 shadow-xl backdrop-blur-md">
+                <span>
+                  {isPickingEvacuation === "start" ? (
+                    <>
+                      Langkah 1/2: Klik <b className="text-white">titik pangkal</b>{" "}
+                      panah evakuasi di peta
+                    </>
+                  ) : (
+                    <>
+                      Langkah 2/2: Klik{" "}
+                      <b className="text-white">ujung arah keluar</b> panah evakuasi
+                    </>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPickingEvacuation(null);
+                    setDraftEvacStart(null);
+                  }}
+                  className="cursor-pointer rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+            {isDrawingGasPipeline && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-yellow-500/70 bg-slate-900/90 px-3.5 py-2 text-xs font-semibold text-yellow-200 shadow-xl backdrop-blur-md">
+                <Flame className="h-3.5 w-3.5 shrink-0 text-yellow-400" />
+                <span>
+                  Klik peta sepanjang jalur pipa gas (
+                  <b className="tabular-nums text-white">
+                    {draftGasPoints.length} titik
+                  </b>
+                  )
+                </span>
+                <button
+                  type="button"
+                  disabled={draftGasPoints.length === 0}
+                  onClick={() => setDraftGasPoints((prev) => prev.slice(0, -1))}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-800 px-2 py-0.5 text-[10.5px] text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  disabled={draftGasPoints.length < 2}
+                  onClick={handleFinishDrawGasPipeline}
+                  className="cursor-pointer rounded-md bg-yellow-400 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-950 hover:bg-yellow-300 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Simpan Jalur
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDrawingGasPipeline(false);
+                    setDraftGasPoints([]);
+                  }}
+                  className="cursor-pointer rounded-md bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+      {/* ZONA 2 — Kanan Atas (2 Tombol Popover Ringkas: Layer & Peta/Kamera) */}
       {!briefingMode && !evacuationCardMode && (
-        <div className="no-print no-export panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
-          {/* Baris 1: Layer, Ploting, Evakuasi & Pipa Gas */}
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
-            <button
-              type="button"
-              onClick={() => setShowRiskLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showRiskLayer
-                  ? "bg-red-500/20 text-red-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5 shrink-0" />
-              <span>Risiko</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRadarLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showRadarLayer
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <Radar className="h-3.5 w-3.5 shrink-0" />
-              <span>Radar</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowGovHospitalLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showGovHospitalLayer
-                  ? "bg-sky-500/20 text-sky-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan RS Pemerintah"
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0" />
-              <span>RS Pem</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPrivateHospitalLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showPrivateHospitalLayer
-                  ? "bg-amber-500/20 text-amber-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan RS Swasta"
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0" />
-              <span>RS Swasta</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowClinicLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showClinicLayer
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan Puskesmas & Pustu (OSM / Dinkes DKI)"
-            >
-              <MapPin className="h-3.5 w-3.5 shrink-0" />
-              <span>Puskesmas / Pustu</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPlotingLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showPlotingLayer
-                  ? "bg-teal-500/20 text-teal-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan Layer Ploting Kegiatan"
-            >
-              <Flag className="h-3.5 w-3.5 shrink-0" />
-              <span>Ploting</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowEvacuationLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showEvacuationLayer
-                  ? "bg-rose-500/20 text-rose-300"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan Panah Jalur Evakuasi"
-            >
-              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
-              <span>Evakuasi</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowGasPipelineLayer((v) => !v)}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showGasPipelineLayer
-                  ? "bg-yellow-500/20 text-yellow-300 ring-1 ring-yellow-500/40"
-                  : "text-zinc-400 hover:text-zinc-200"
-              }`}
-              title="Tampilkan / Sembunyikan Layer Jalur Pipa Gas"
-            >
-              <Flame className="h-3.5 w-3.5 shrink-0" />
-              <span>Pipa Gas</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleToggleTraffic}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                showTraffic
-                  ? "bg-emerald-500/25 text-emerald-300 ring-1 ring-emerald-500/50"
-                  : "bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-              }`}
-              title="Tampilkan / Sembunyikan Layer Lalu Lintas Real-Time"
-            >
-              <TrafficCone className="h-3.5 w-3.5 shrink-0" />
-              <span>Lalu Lintas</span>
-            </button>
-
-            <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
-
+        <div
+          ref={topRightZoneRef}
+          className="no-print no-export panel-enter absolute right-3 top-3 z-[415] flex items-center gap-2"
+        >
+          {/* Popover 1: Layer */}
+          <div className="relative">
             <button
               type="button"
               onClick={() => {
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
+                setLayerPopoverOpen((v) => !v);
+              }}
+              className={`btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+                layerPopoverOpen
+                  ? "border-sky-400/60 bg-slate-900 text-white"
+                  : "border-white/10 bg-slate-900/85 text-slate-100 hover:border-white/25 hover:bg-slate-900"
+              }`}
+              title="Pengaturan Layer Peta & Skala Tampilan"
+            >
+              <Layers className="h-4 w-4 text-sky-400" />
+              <span>Layer</span>
+              <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-sky-300">
+                {activeLayerCount}
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  layerPopoverOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {layerPopoverOpen && (
+              <div className="panel-enter thin-scroll absolute right-0 top-full z-[460] mt-2 max-h-[calc(100vh-8rem)] w-80 max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-md">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
+                    <span className="text-xs font-bold text-white">
+                      Pengaturan Layer
+                    </span>
+                  </div>
+                  <span className="text-[10.5px] font-semibold tabular-nums text-slate-400">
+                    {activeLayerCount}/9 aktif
+                  </span>
+                </div>
+
+                {/* Grup 1: Pemantauan */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Pemantauan
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowRiskLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showRiskLayer
+                          ? "border-red-500/45 bg-red-500/15 text-red-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Zona Risiko</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowRadarLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showRadarLayer
+                          ? "border-amber-500/45 bg-amber-500/15 text-amber-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Radar className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Radar 3 Cincin</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleTraffic}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showTraffic
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <TrafficCone className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Lalu Lintas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowGasPipelineLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showGasPipelineLayer
+                          ? "border-yellow-500/45 bg-yellow-500/15 text-yellow-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Flame className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Pipa Gas</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Grup 2: Faskes */}
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Faskes
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowGovHospitalLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showGovHospitalLayer
+                          ? "border-sky-500/45 bg-sky-500/15 text-sky-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Building2 className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">RS Pemerintah</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowPrivateHospitalLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showPrivateHospitalLayer
+                          ? "border-amber-500/45 bg-amber-500/15 text-amber-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Building2 className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">RS Swasta</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowClinicLayer((v) => !v)}
+                      className={`btn-tactile col-span-2 flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showClinicLayer
+                          ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span>Puskesmas / Pustu</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Grup 3: Operasional + Skala */}
+                <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Operasional &amp; Skala
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowPlotingLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showPlotingLayer
+                          ? "border-teal-500/45 bg-teal-500/15 text-teal-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <Flag className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Ploting Kegiatan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowEvacuationLayer((v) => !v)}
+                      className={`btn-tactile flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        showEvacuationLayer
+                          ? "border-rose-500/45 bg-rose-500/15 text-rose-200"
+                          : "border-white/5 bg-slate-950/60 text-slate-400 hover:border-white/15 hover:text-slate-200"
+                      }`}
+                    >
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">Panah Evakuasi</span>
+                    </button>
+                  </div>
+
+                  {/* Kontrol Skala Ploting & Panah */}
+                  <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/70 p-2.5 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-teal-300">
+                        Skala Ploting
+                      </span>
+                      <div className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGlobalPlotingScale((s) =>
+                              Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                            )
+                          }
+                          className="h-6 w-6 cursor-pointer rounded-md font-bold text-slate-200 hover:bg-slate-800"
+                          title="Perkecil semua plotingan"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGlobalPlotingScale(1.0)}
+                          className="min-w-[42px] cursor-pointer text-center font-mono font-bold tabular-nums text-white"
+                          title="Reset skala ploting ke 100%"
+                        >
+                          {Math.round(globalPlotingScale * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGlobalPlotingScale((s) =>
+                              Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                            )
+                          }
+                          className="h-6 w-6 cursor-pointer rounded-md font-bold text-slate-200 hover:bg-slate-800"
+                          title="Perbesar semua plotingan"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-rose-300">
+                        Skala Panah
+                      </span>
+                      <div className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGlobalEvacScale((s) =>
+                              Math.max(0.4, Number((s - 0.1).toFixed(2)))
+                            )
+                          }
+                          className="h-6 w-6 cursor-pointer rounded-md font-bold text-slate-200 hover:bg-slate-800"
+                          title="Perkecil semua panah evakuasi"
+                        >
+                          -
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setGlobalEvacScale(1.0)}
+                          className="min-w-[42px] cursor-pointer text-center font-mono font-bold tabular-nums text-white"
+                          title="Reset skala panah ke 100%"
+                        >
+                          {Math.round(globalEvacScale * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGlobalEvacScale((s) =>
+                              Math.min(2.5, Number((s + 0.1).toFixed(2)))
+                            )
+                          }
+                          className="h-6 w-6 cursor-pointer rounded-md font-bold text-slate-200 hover:bg-slate-800"
+                          title="Perbesar semua panah evakuasi"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Popover 2: Peta & Kamera */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setLayerPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
+                setCameraPopoverOpen((v) => !v);
+              }}
+              className={`btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+                cameraPopoverOpen
+                  ? "border-sky-400/60 bg-slate-900 text-white"
+                  : "border-white/10 bg-slate-900/85 text-slate-100 hover:border-white/25 hover:bg-slate-900"
+              }`}
+              title="Pengaturan Basemap & Kamera 3D"
+            >
+              <Globe className="h-4 w-4 text-emerald-400" />
+              <span className="hidden sm:inline">Peta &amp; Kamera</span>
+              <span className="sm:hidden">Peta</span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                  cameraPopoverOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {cameraPopoverOpen && (
+              <div className="panel-enter absolute right-0 top-full z-[460] mt-2 w-72 max-w-[calc(100vw-1.5rem)] space-y-3.5 rounded-2xl border border-white/10 bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-md">
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Gaya Peta
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setBasemap(id)}
+                        className={`btn-tactile cursor-pointer rounded-xl border px-2 py-2 text-[11px] font-semibold transition-colors ${
+                          basemap === id
+                            ? "border-sky-400/60 bg-sky-500 text-slate-950 shadow-sm"
+                            : "border-white/5 bg-slate-950/60 text-slate-300 hover:border-white/15 hover:text-white"
+                        }`}
+                      >
+                        {BASEMAPS[id].label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2 border-t border-white/10 pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Kamera 3D &amp; Rotasi
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoRotate(false);
+                        setIs3D((v) => !v);
+                      }}
+                      className={`btn-tactile cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                        is3D
+                          ? "bg-sky-500 text-slate-950"
+                          : "border border-slate-700 bg-slate-800 text-slate-200"
+                      }`}
+                    >
+                      Mode: {is3D ? "3D" : "2D"}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoRotate(false);
+                        setRotateTrigger({ delta: -35, seq: Date.now() });
+                      }}
+                      className="btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/5 bg-slate-950/60 py-2 text-[11px] font-semibold text-slate-200 hover:border-white/15 hover:bg-slate-800"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Kiri</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoRotate(false);
+                        setRotateTrigger({ delta: 35, seq: Date.now() });
+                      }}
+                      className="btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/5 bg-slate-950/60 py-2 text-[11px] font-semibold text-slate-200 hover:border-white/15 hover:bg-slate-800"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>Kanan</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAutoRotate((prev) => {
+                          const next = !prev;
+                          if (next && !is3D) setIs3D(true);
+                          return next;
+                        });
+                      }}
+                      className={`btn-tactile flex cursor-pointer items-center justify-center gap-1 rounded-xl border py-2 text-[11px] font-semibold ${
+                        autoRotate
+                          ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300"
+                          : "border-white/5 bg-slate-950/60 text-slate-200 hover:border-white/15 hover:bg-slate-800"
+                      }`}
+                    >
+                      <Compass
+                        className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`}
+                      />
+                      <span>360°</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAutoRotate(false);
+                      setIs3D(true);
+                      setFlyTarget({
+                        lat: JAKARTA_CENTER[0],
+                        lng: JAKARTA_CENTER[1],
+                        zoom: JAKARTA_DEFAULT_ZOOM,
+                        bearing: 0,
+                        seq: Date.now(),
+                      });
+                    }}
+                    className="btn-tactile flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/15 py-2 text-xs font-bold text-emerald-300 transition-colors hover:bg-emerald-500/25"
+                  >
+                    <Crosshair className="h-3.5 w-3.5" />
+                    <span>Reset Kamera (DKI Jakarta)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ZONA 3 — Bawah Tengah (Floating Action Dock Khusus Admin) */}
+      {!briefingMode && !evacuationCardMode && (
+        <div
+          ref={bottomDockRef}
+          className="no-print no-export panel-enter absolute bottom-4 left-1/2 z-[420] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col items-center"
+        >
+          {/* Popover Aset Ploting di atas Dock */}
+          {plotPickerOpen && (
+            <div className="panel-enter mb-2.5 w-[min(94vw,640px)] rounded-2xl border border-teal-500/40 bg-slate-900/90 p-3 shadow-2xl backdrop-blur-md">
+              <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
+                <span className="font-bold text-teal-300">
+                  Pilih Aset Ploting
+                  {activeKegiatan
+                    ? ` — ${activeKegiatan.nama_kegiatan}`
+                    : " (akan buat kegiatan baru)"}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateKegiatan}
+                    className="cursor-pointer rounded-md border border-teal-500/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 hover:bg-teal-500/25"
+                  >
+                    + Buat Kegiatan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlotPickerOpen(false)}
+                    className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-white"
+                    aria-label="Tutup pemilih aset"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {PLOTING_ASSET_CATALOG.map((asset) => (
+                  <button
+                    key={asset.tipe}
+                    type="button"
+                    onClick={() => handleSelectPlotingAssetType(asset.tipe)}
+                    className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                      activePlotingType === asset.tipe
+                        ? "border-teal-400 bg-teal-500 text-slate-950"
+                        : asset.accentClass
+                    }`}
+                  >
+                    <img
+                      src={asset.iconSrc}
+                      alt={asset.label}
+                      className="h-4 w-5 shrink-0 object-contain"
+                    />
+                    <span>{asset.label}</span>
+                  </button>
+                ))}
+                <div className="mx-0.5 hidden h-5 w-px bg-slate-800 sm:block" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPickingRadar(false);
+                    setActivePlotingType(null);
+                    setMovingPlotingItemId(null);
+                    setPlotPickerOpen(false);
+                    setIsPlottingRujukan(true);
+                  }}
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-950/70 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-sky-500/50 hover:text-sky-300"
+                >
+                  <Building2 className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Titik Rujukan (RS / PKM)</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Popover Tambah Jalur Pipa Gas di atas Dock */}
+          {gasPickerOpen && (
+            <div className="panel-enter mb-2.5 rounded-2xl border border-yellow-500/40 bg-slate-900/90 p-3 shadow-2xl backdrop-blur-md">
+              <div className="mb-2 flex items-center justify-between gap-4 text-[11px]">
+                <span className="inline-flex items-center gap-1.5 font-bold text-yellow-300">
+                  <Flame className="h-3.5 w-3.5" />
+                  <span>Tambah Jalur Pipa Gas</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setGasPickerOpen(false)}
+                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-white"
+                  aria-label="Tutup menu pipa gas"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleStartDrawGasPipeline}
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-yellow-500/50 bg-yellow-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-yellow-300"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Gambar Manual di Peta</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenGasImportModal}
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Import GeoJSON / KML</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Action Dock Pill Bar */}
+          <div className="thin-scroll flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-slate-900/85 p-1.5 shadow-2xl backdrop-blur-md">
+            <button
+              type="button"
+              onClick={() => {
+                setLayerPopoverOpen(false);
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
                 if (activePlotingType || isPlottingRujukan) {
                   setActivePlotingType(null);
                   setIsPlottingRujukan(false);
@@ -1868,9 +2465,9 @@ export default function AdminLiveMapView() {
                   setPlotPickerOpen((v) => !v);
                 }
               }}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11.5px] font-bold transition-colors ${
                 plotPickerOpen || activePlotingType || isPlottingRujukan
-                  ? "bg-teal-500 text-zinc-950"
+                  ? "bg-teal-500 text-slate-950 shadow-sm"
                   : "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25"
               }`}
             >
@@ -1878,9 +2475,67 @@ export default function AdminLiveMapView() {
               <span>
                 {activePlotingType || isPlottingRujukan
                   ? "Batal Ploting"
-                  : "Ploting"}
+                  : "+ Ploting"}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLayerPopoverOpen(false);
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
+                setGasPickerOpen(false);
+                setIsDrawingGasPipeline(false);
+                setDraftGasPoints([]);
+                handleStartPickEvacuation();
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11.5px] font-bold transition-colors ${
+                isPickingEvacuation
+                  ? "bg-rose-500 text-white shadow-sm"
+                  : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+              }`}
+              title="Buat panah balok merah jalur evakuasi di peta (klik pangkal lalu ujung)"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isPickingEvacuation ? "Batal Panah" : "+ Panah Evakuasi"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLayerPopoverOpen(false);
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
+                if (isDrawingGasPipeline) {
+                  setIsDrawingGasPipeline(false);
+                  setDraftGasPoints([]);
+                  setGasPickerOpen(false);
+                } else {
+                  setPlotPickerOpen(false);
+                  setActivePlotingType(null);
+                  setIsPlottingRujukan(false);
+                  setIsPickingEvacuation(null);
+                  setDraftEvacStart(null);
+                  setGasPickerOpen((v) => !v);
+                }
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-[11.5px] font-bold transition-colors ${
+                gasPickerOpen || isDrawingGasPipeline
+                  ? "bg-yellow-400 text-slate-950 shadow-sm"
+                  : "bg-yellow-500/15 text-yellow-300 hover:bg-yellow-500/25"
+              }`}
+              title="Gambar jalur pipa gas di peta atau import file GeoJSON/KML"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isDrawingGasPipeline ? "Batal Pipa Gas" : "+ Pipa Gas"}
+              </span>
+            </button>
+
+            <div className="h-5 w-px shrink-0 bg-white/10" />
 
             <button
               type="button"
@@ -1902,10 +2557,10 @@ export default function AdminLiveMapView() {
                   return next;
                 });
               }}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[11.5px] font-bold transition-colors ${
                 isUnlockDragPloting
-                  ? "border-amber-400/70 bg-amber-500 text-zinc-950 shadow-sm hover:bg-amber-400"
-                  : "border-zinc-700 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700 hover:text-white"
+                  ? "border-amber-400/70 bg-amber-500 text-slate-950 shadow-sm hover:bg-amber-400"
+                  : "border-white/10 bg-slate-950/60 text-slate-200 hover:border-white/25 hover:bg-slate-800"
               }`}
               title={
                 isUnlockDragPloting
@@ -1916,7 +2571,7 @@ export default function AdminLiveMapView() {
               {isUnlockDragPloting ? (
                 <Unlock className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
               )}
               <span>
                 {isUnlockDragPloting ? "Mode Geser Aktif" : "Ploting Terkunci"}
@@ -1926,56 +2581,9 @@ export default function AdminLiveMapView() {
             <button
               type="button"
               onClick={() => {
-                setGasPickerOpen(false);
-                setIsDrawingGasPipeline(false);
-                setDraftGasPoints([]);
-                handleStartPickEvacuation();
-              }}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                isPickingEvacuation
-                  ? "bg-rose-500 text-white"
-                  : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
-              }`}
-              title="Buat panah balok merah jalur evakuasi di peta (klik pangkal lalu ujung)"
-            >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {isPickingEvacuation ? "Batal Panah" : "Panah Evakuasi"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (isDrawingGasPipeline) {
-                  setIsDrawingGasPipeline(false);
-                  setDraftGasPoints([]);
-                  setGasPickerOpen(false);
-                } else {
-                  setPlotPickerOpen(false);
-                  setActivePlotingType(null);
-                  setIsPlottingRujukan(false);
-                  setIsPickingEvacuation(null);
-                  setDraftEvacStart(null);
-                  setGasPickerOpen((v) => !v);
-                }
-              }}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
-                gasPickerOpen || isDrawingGasPipeline
-                  ? "bg-yellow-400 text-zinc-950"
-                  : "bg-yellow-500/15 text-yellow-300 hover:bg-yellow-500/25"
-              }`}
-              title="Gambar jalur pipa gas di peta atau import file GeoJSON/KML"
-            >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                {isDrawingGasPipeline ? "Batal Pipa Gas" : "Jalur Pipa Gas"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
+                setLayerPopoverOpen(false);
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
                 setIsPickingRadar(false);
                 setIsPlottingRujukan(false);
                 setActivePlotingType(null);
@@ -1989,304 +2597,23 @@ export default function AdminLiveMapView() {
                 setShowEvacuationLayer(true);
                 setEvacuationCardMode(true);
               }}
-              className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/40 bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-rose-500"
+              className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border border-rose-500/40 bg-rose-600 px-3 py-2 text-[11.5px] font-bold text-white shadow-sm hover:bg-rose-500"
               title="Buka tampilan infografis kartu RS terdekat kiri & kanan peta siap ekspor PNG"
             >
               <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
               <span>Mode Kartu Evakuasi</span>
             </button>
           </div>
-
-        {/* Baris 2: Gaya Peta & Kamera 3D */}
-        <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
-          <div className="flex flex-wrap items-center gap-1">
-            <Globe className="hidden h-3 w-3 shrink-0 text-zinc-400 sm:block" />
-            {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setBasemap(id)}
-                className={`btn-tactile shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                  basemap === id
-                    ? "bg-sky-500 font-semibold text-zinc-950 shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {BASEMAPS[id].label}
-              </button>
-            ))}
-          </div>
-
-          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
-
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAutoRotate(false);
-                setIs3D((v) => !v);
-              }}
-              className={`btn-tactile shrink-0 cursor-pointer whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-bold ${
-                is3D
-                  ? "bg-sky-500 text-zinc-950 shadow-sm"
-                  : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
-              }`}
-              title="Ubah tampilan 3D / 2D"
-            >
-              {is3D ? "3D" : "2D"}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAutoRotate(false);
-                setRotateTrigger({ delta: -35, seq: Date.now() });
-              }}
-              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-              title="Putar Kiri"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAutoRotate(false);
-                setRotateTrigger({ delta: 35, seq: Date.now() });
-              }}
-              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-zinc-300 hover:bg-zinc-800 hover:text-white"
-              title="Putar Kanan"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAutoRotate((prev) => {
-                  const next = !prev;
-                  if (next && !is3D) setIs3D(true);
-                  return next;
-                });
-              }}
-              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold ${
-                autoRotate
-                  ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-                  : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
-              }`}
-              title="Putar otomatis 360°"
-            >
-              <Compass
-                className={`h-3 w-3 shrink-0 ${autoRotate ? "animate-spin" : ""}`}
-              />
-              <span>360°</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setFlyTarget({
-                  lat: JAKARTA_CENTER[0],
-                  lng: JAKARTA_CENTER[1],
-                  zoom: JAKARTA_DEFAULT_ZOOM,
-                  seq: Date.now(),
-                })
-              }
-              className="btn-tactile shrink-0 cursor-pointer rounded-md p-1 text-emerald-400 hover:bg-zinc-800"
-              title="Fokus ke DKI Jakarta"
-            >
-              <Crosshair className="h-3.5 w-3.5" />
-            </button>
-          </div>
-
-          <div className="mx-0.5 h-4 w-px shrink-0 bg-zinc-800" />
-
-          {/* Kontrol Skala Global Cepat (Ploting & Panah Evakuasi) */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-            <div className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-teal-500/30 bg-teal-500/10 px-1.5 py-0.5 text-teal-200">
-              <span className="font-semibold">Ploting:</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setGlobalPlotingScale((s) =>
-                    Math.max(0.4, Number((s - 0.1).toFixed(2)))
-                  )
-                }
-                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
-                title="Perkecil semua plotingan"
-              >
-                -
-              </button>
-              <button
-                type="button"
-                onClick={() => setGlobalPlotingScale(1.0)}
-                className="min-w-[34px] cursor-pointer text-center font-mono font-bold text-white"
-                title="Reset skala ploting ke 100%"
-              >
-                {Math.round(globalPlotingScale * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setGlobalPlotingScale((s) =>
-                    Math.min(2.5, Number((s + 0.1).toFixed(2)))
-                  )
-                }
-                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
-                title="Perbesar semua plotingan"
-              >
-                +
-              </button>
-            </div>
-
-            <div className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-rose-200">
-              <span className="font-semibold">Panah:</span>
-              <button
-                type="button"
-                onClick={() =>
-                  setGlobalEvacScale((s) =>
-                    Math.max(0.4, Number((s - 0.1).toFixed(2)))
-                  )
-                }
-                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
-                title="Perkecil semua panah evakuasi"
-              >
-                -
-              </button>
-              <button
-                type="button"
-                onClick={() => setGlobalEvacScale(1.0)}
-                className="min-w-[34px] cursor-pointer text-center font-mono font-bold text-white"
-                title="Reset skala panah ke 100%"
-              >
-                {Math.round(globalEvacScale * 100)}%
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  setGlobalEvacScale((s) =>
-                    Math.min(2.5, Number((s + 0.1).toFixed(2)))
-                  )
-                }
-                className="cursor-pointer rounded bg-zinc-900 px-1.5 font-bold text-white hover:bg-zinc-700"
-                title="Perbesar semua panah evakuasi"
-              >
-                +
-              </button>
-            </div>
-          </div>
         </div>
-
-        {/* Pemilih Cepat Tipe Aset Ploting */}
-        {plotPickerOpen && (
-          <div className="panel-enter max-w-full rounded-xl border border-teal-500/40 bg-[#0d1118]/95 p-2.5 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
-              <span className="font-bold text-teal-300">
-                Pilih Aset Ploting
-                {activeKegiatan
-                  ? ` — ${activeKegiatan.nama_kegiatan}`
-                  : " (akan buat kegiatan baru)"}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleOpenCreateKegiatan}
-                  className="cursor-pointer rounded-md border border-teal-500/40 bg-teal-500/15 px-2 py-0.5 text-[10px] font-bold text-teal-300 hover:bg-teal-500/25"
-                >
-                  + Buat Kegiatan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPlotPickerOpen(false)}
-                  className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
-                  aria-label="Tutup pemilih aset"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              {PLOTING_ASSET_CATALOG.map((asset) => (
-                <button
-                  key={asset.tipe}
-                  type="button"
-                  onClick={() => handleSelectPlotingAssetType(asset.tipe)}
-                  className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
-                    activePlotingType === asset.tipe
-                      ? "border-teal-400 bg-teal-500 text-zinc-950"
-                      : asset.accentClass
-                  }`}
-                >
-                  <img
-                    src={asset.iconSrc}
-                    alt={asset.label}
-                    className="h-4 w-5 shrink-0 object-contain"
-                  />
-                  <span>{asset.label}</span>
-                </button>
-              ))}
-              <div className="mx-0.5 h-5 w-px bg-zinc-800" />
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPickingRadar(false);
-                  setActivePlotingType(null);
-                  setMovingPlotingItemId(null);
-                  setPlotPickerOpen(false);
-                  setIsPlottingRujukan(true);
-                }}
-                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-sky-500/50 hover:text-sky-300"
-              >
-                <Building2 className="h-3.5 w-3.5 text-sky-400" />
-                <span>Titik Rujukan (RS / PKM)</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Pemilih Metode Input Jalur Pipa Gas */}
-        {gasPickerOpen && (
-          <div className="panel-enter max-w-full rounded-xl border border-yellow-500/40 bg-[#0d1118]/95 p-2.5 shadow-2xl">
-            <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
-              <span className="inline-flex items-center gap-1.5 font-bold text-yellow-300">
-                <Flame className="h-3.5 w-3.5" />
-                <span>Tambah Jalur Pipa Gas</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setGasPickerOpen(false)}
-                className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
-                aria-label="Tutup menu pipa gas"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={handleStartDrawGasPipeline}
-                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-yellow-500/50 bg-yellow-400 px-3 py-1.5 text-[11px] font-bold text-zinc-950 hover:bg-yellow-300"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Gambar Manual di Peta</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenGasImportModal}
-                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-500/25"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>Import GeoJSON / KML</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
       )}
 
       {/* Collapsible Floating Control Drawer */}
       {!briefingMode && !evacuationCardMode && drawerOpen && (
-        <aside className="no-print no-export panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
+        <aside className="no-print no-export panel-enter absolute bottom-20 left-3 top-16 z-[450] flex w-[calc(100vw-1.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/90 shadow-2xl backdrop-blur-md sm:bottom-4">
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"
-            className="grid grid-cols-4 gap-1 border-b border-zinc-800 p-2"
+            className="grid grid-cols-4 gap-1 border-b border-white/10 p-2"
           >
             <button
               type="button"
@@ -3439,16 +3766,16 @@ export default function AdminLiveMapView() {
         </aside>
       )}
 
-      {/* Legenda Mini Layer Lalu Lintas & Pipa Gas */}
+      {/* ZONA 4 — Kiri Bawah (Legenda Aktif Lalu Lintas & Pipa Gas) */}
       {!briefingMode && !evacuationCardMode && (showTraffic || showGasPipelineLayer) && (
         <div
-          className={`no-print no-export panel-enter absolute bottom-3 z-[395] flex flex-col gap-1.5 transition-all ${
-            drawerOpen ? "left-2.5 sm:left-[23.75rem]" : "left-2.5"
+          className={`no-print no-export panel-enter absolute bottom-20 z-[395] flex flex-col gap-2 transition-all sm:bottom-4 ${
+            drawerOpen ? "left-3 sm:left-[25.5rem]" : "left-3"
           }`}
         >
           {showGasPipelineLayer && (
-            <div className="rounded-xl border border-yellow-500/40 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-yellow-300">
+            <div className="rounded-xl border border-yellow-500/35 bg-slate-900/85 px-3 py-2 text-[11px] text-slate-200 shadow-xl backdrop-blur-md">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-yellow-300 tabular-nums">
                 <Flame className="h-3 w-3" />
                 <span>Pipa Gas ({jalurPipaGasList.length})</span>
               </div>
@@ -3458,11 +3785,11 @@ export default function AdminLiveMapView() {
                   Tinggi
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-4 rounded border border-zinc-900 bg-amber-500" />
+                  <span className="h-1.5 w-4 rounded border border-slate-900 bg-amber-500" />
                   Menengah
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="h-1.5 w-4 rounded border border-zinc-800 bg-yellow-300" />
+                  <span className="h-1.5 w-4 rounded border border-slate-800 bg-yellow-300" />
                   Rendah
                 </span>
               </div>
@@ -3470,8 +3797,8 @@ export default function AdminLiveMapView() {
           )}
 
           {showTraffic && (
-            <div className="rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl">
-              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+            <div className="rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-[11px] text-slate-200 shadow-xl backdrop-blur-md">
+              <div className="mb-1 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                 <TrafficCone className="h-3 w-3 text-emerald-400" />
                 <span>Lalu Lintas</span>
               </div>
@@ -3496,7 +3823,7 @@ export default function AdminLiveMapView() {
 
       {/* Loading / Error Toast for OSRM/TomTom Route */}
       {(loadingRouteMsg || routeErrorMsg) && (
-        <div className="no-print no-export panel-enter absolute bottom-5 left-1/2 z-[470] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
+        <div className="no-print no-export panel-enter absolute bottom-20 left-1/2 z-[470] -translate-x-1/2 rounded-xl border border-white/10 bg-slate-900/90 px-4 py-2.5 text-xs shadow-2xl backdrop-blur-md">
           {loadingRouteMsg ? (
             <span className="font-semibold text-sky-300">{loadingRouteMsg}</span>
           ) : (
@@ -3505,7 +3832,7 @@ export default function AdminLiveMapView() {
               <button
                 type="button"
                 onClick={() => setRouteErrorMsg(null)}
-                className="cursor-pointer rounded p-0.5 text-zinc-400 hover:text-white"
+                className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-white"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -3516,7 +3843,7 @@ export default function AdminLiveMapView() {
 
       {/* Compact Active Hospital Route Banner */}
       {!briefingMode && activeHospitalRoute && (
-        <div className="no-print no-export panel-enter absolute bottom-4 left-1/2 z-[470] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-zinc-700/90 bg-[#0d1118]/95 p-3.5 shadow-2xl">
+        <div className="no-print no-export panel-enter absolute bottom-20 left-1/2 z-[470] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-white/10 bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-md">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">

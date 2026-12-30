@@ -103,10 +103,10 @@ export default function TmaLivePanel({
               role="tab"
               aria-selected={regionFilter === tab.id}
               onClick={() => setRegionFilter(tab.id)}
-              className={`btn-tactile cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
+              className={`btn-tactile cursor-pointer rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors ${
                 regionFilter === tab.id
                   ? "border-sky-500/50 bg-sky-500/15 text-sky-300"
-                  : "border-zinc-800 bg-[#0b0e14] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  : "border-slate-800 bg-slate-950/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
               }`}
             >
               {tab.label} ({tab.count})
@@ -116,7 +116,7 @@ export default function TmaLivePanel({
       )}
 
       {sorted.length === 0 ? (
-        <div className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-4 text-xs text-zinc-400">
+        <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-4 text-xs text-slate-400">
           Belum ada data TMA untuk wilayah ini.
         </div>
       ) : (
@@ -139,16 +139,16 @@ export default function TmaLivePanel({
             return (
               <div
                 key={item.id}
-                className="card-interactive rounded-xl border border-zinc-800 bg-[#0d1118] p-3.5"
+                className="card-interactive rounded-xl border border-slate-800/80 bg-slate-950/65 p-4 transition-colors hover:border-slate-700"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-zinc-100">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
                       <Waves className="h-3.5 w-3.5 shrink-0 text-sky-400" />
                       <span className="truncate">{item.pintu_air}</span>
                     </div>
                     {!compact && (
-                      <div className="mt-0.5 truncate text-[11px] text-zinc-400">
+                      <div className="mt-0.5 truncate text-[11px] text-slate-400">
                         {item.sungai} • {item.wilayah}
                       </div>
                     )}
@@ -161,11 +161,11 @@ export default function TmaLivePanel({
                 </div>
 
                 <div className="mt-3 flex items-center justify-between text-xs">
-                  <span className="flex items-center gap-1 font-mono text-sm font-bold text-zinc-100">
+                  <span className="flex items-center gap-1 font-mono text-sm font-bold tabular-nums text-white">
                     <Droplets className="h-3.5 w-3.5 text-sky-400" />
                     {item.tinggi_cm} cm
                   </span>
-                  <span className="flex items-center gap-1 text-[11px] font-medium text-zinc-300">
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-slate-300">
                     {item.tren === "Naik" && (
                       <ArrowUp className="h-3.5 w-3.5 text-red-400" />
                     )}
@@ -173,13 +173,13 @@ export default function TmaLivePanel({
                       <ArrowDown className="h-3.5 w-3.5 text-emerald-400" />
                     )}
                     {item.tren === "Stabil" && (
-                      <ArrowRight className="h-3.5 w-3.5 text-zinc-400" />
+                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
                     )}
                     {item.tren}
                   </span>
                 </div>
 
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${styles.bar}`}
                     style={{ width: `${pct}%` }}
@@ -187,7 +187,7 @@ export default function TmaLivePanel({
                 </div>
 
                 {!compact && (
-                  <div className="mt-2 flex items-center justify-between text-[10px] text-zinc-500">
+                  <div className="mt-2.5 flex items-center justify-between text-[10px] tabular-nums text-slate-500">
                     <span>Siaga 1: {item.batas_siaga1} cm</span>
                     <span>{formatWibShort(item.updated_at)}</span>
                   </div>
