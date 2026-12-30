@@ -103,6 +103,16 @@ body {
   animation: modalEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* High-contrast autofill override for login form inputs */
+input.login-field:-webkit-autofill,
+input.login-field:-webkit-autofill:hover,
+input.login-field:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0f172a !important;
+  caret-color: #0f172a !important;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
 /* Smooth panel & modal entrance */
 @keyframes panelEnter {
   from {

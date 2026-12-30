@@ -172,7 +172,7 @@ export default function AdminLoginForm({
         data-login-stagger
         className="mb-6 flex flex-col items-center text-center"
       >
-        <BrandLogo size="md" />
+        <BrandLogo size="md" showSubtitle tone="dark" />
         <p className="mt-2.5 text-xs text-zinc-300">
           Masuk ke Portal SiagaGIS dengan akun Admin atau Petugas PK3D DKI Jakarta
         </p>
@@ -229,24 +229,24 @@ export default function AdminLoginForm({
         {mode === "register" && (
           <div ref={registerGroupRef} className="space-y-3.5">
             <div data-reg-field>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
                 Nama Lengkap / Call Sign
               </label>
               <div className="relative">
-                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
                 <input
                   type="text"
                   required
                   value={namaLengkap}
                   onChange={(e) => setNamaLengkap(e.target.value)}
                   placeholder="Contoh: Ambulans 01 - Budi"
-                  className="w-full rounded-xl border border-white/15 bg-black/40 py-2.5 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+                  className="login-field w-full rounded-xl border border-slate-300/90 bg-white/95 py-2.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
                 />
               </div>
             </div>
 
             <div data-reg-field>
-              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
                 Unit Tim
               </label>
               <select
@@ -254,12 +254,12 @@ export default function AdminLoginForm({
                 onChange={(e) =>
                   setUnitTim(e.target.value as "TRC" | "Ambulans")
                 }
-                className="w-full rounded-xl border border-white/15 bg-black/40 px-3 py-2.5 text-xs text-zinc-100 focus:border-sky-400/60 focus:outline-none"
+                className="w-full rounded-xl border border-slate-300/90 bg-white/95 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
               >
-                <option value="TRC" className="bg-[#0b0f18]">
+                <option value="TRC" className="bg-white text-slate-900">
                   TRC (Tim Reaksi Cepat)
                 </option>
-                <option value="Ambulans" className="bg-[#0b0f18]">
+                <option value="Ambulans" className="bg-white text-slate-900">
                   Ambulans PK3D
                 </option>
               </select>
@@ -268,11 +268,11 @@ export default function AdminLoginForm({
         )}
 
         <div data-login-stagger>
-          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
             Email Operasional
           </label>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="email"
               required
@@ -280,17 +280,17 @@ export default function AdminLoginForm({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@pk3d-jakarta.go.id"
-              className="w-full rounded-xl border border-white/15 bg-black/40 py-2.5 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+              className="login-field w-full rounded-xl border border-slate-300/90 bg-white/95 py-2.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
             />
           </div>
         </div>
 
         <div data-login-stagger>
-          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
             Password
           </label>
           <div className="relative">
-            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+            <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
               type="password"
               required
@@ -301,7 +301,7 @@ export default function AdminLoginForm({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimal 6 karakter"
-              className="w-full rounded-xl border border-white/15 bg-black/40 py-2.5 pl-9 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+              className="login-field w-full rounded-xl border border-slate-300/90 bg-white/95 py-2.5 pl-9 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
             />
           </div>
         </div>

@@ -30,7 +30,7 @@ export default function BrandLogo({
         style={{ width: iconSize, height: iconSize }}
       >
         <Image
-          src="/images/logo-pk3d.png"
+          src="/images/pk3d-logo.png"
           alt="Logo SiagaGIS PK3D DKI Jakarta"
           width={iconSize}
           height={iconSize}
