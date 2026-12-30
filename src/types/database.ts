@@ -137,3 +137,21 @@ export interface PlotingItem {
   created_at: string;
   updated_at: string;
 }
+
+export type PosisiKartuEvakuasi = "kiri" | "kanan";
+
+export interface JalurEvakuasi {
+  id: string;
+  kegiatan_id?: string | null;
+  nama_jalur: string;
+  start_lat: number;
+  start_lng: number;
+  end_lat: number;
+  end_lng: number;
+  posisi_kartu: PosisiKartuEvakuasi;
+  urutan: number;
+  warna: string;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}

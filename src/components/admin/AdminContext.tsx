@@ -14,11 +14,13 @@ import { useRouter } from "next/navigation";
 import { isOfficerSessionActive } from "@/components/maps/officerIcon";
 import { createClient } from "@/lib/supabase/client";
 import type {
+  JalurEvakuasi,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
   PlotingItem,
   PlotingItemTipe,
+  PosisiKartuEvakuasi,
   Profile,
   TitikRujukan,
   TitikRujukanKategori,
@@ -69,6 +71,18 @@ export interface PlotingItemInput {
   rotation?: number;
 }
 
+export interface JalurEvakuasiInput {
+  kegiatan_id?: string | null;
+  nama_jalur: string;
+  start_lat: number;
+  start_lng: number;
+  end_lat: number;
+  end_lng: number;
+  posisi_kartu: PosisiKartuEvakuasi;
+  urutan?: number;
+  warna?: string;
+}
+
 interface AdminContextValue {
   adminProfile: Profile;
   officers: OfficerTrackingState[];
@@ -78,6 +92,7 @@ interface AdminContextValue {
   titikRujukan: TitikRujukan[];
   kegiatanPlotingList: KegiatanPloting[];
   plotingItems: PlotingItem[];
+  jalurEvakuasiList: JalurEvakuasi[];
   realtimeStatus: "connecting" | "connected" | "error";
   lastRefreshedAt: string;
   refreshing: boolean;
@@ -104,6 +119,12 @@ interface AdminContextValue {
     input: Partial<PlotingItemInput>
   ) => Promise<PlotingItem>;
   deletePlotingItem: (id: string) => Promise<void>;
+  createJalurEvakuasi: (input: JalurEvakuasiInput) => Promise<JalurEvakuasi>;
+  updateJalurEvakuasi: (
+    id: string,
+    input: Partial<JalurEvakuasiInput>
+  ) => Promise<JalurEvakuasi>;
+  deleteJalurEvakuasi: (id: string) => Promise<void>;
   syncRsDinkes: () => Promise<{
     total: number;
     rsPemerintah: number;
@@ -147,6 +168,7 @@ export function AdminProvider({
   const [titikRujukan, setTitikRujukan] = useState<TitikRujukan[]>(initialTitikRujukan);
   const [kegiatanPlotingList, setKegiatanPlotingList] = useState<KegiatanPloting[]>([]);
   const [plotingItems, setPlotingItems] = useState<PlotingItem[]>([]);
+  const [jalurEvakuasiList, setJalurEvakuasiList] = useState<JalurEvakuasi[]>([]);
   const [realtimeStatus, setRealtimeStatus] = useState<"connecting" | "connected" | "error">("connecting");
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>(() => new Date().toISOString());
   const [refreshing, setRefreshing] = useState(false);
@@ -170,6 +192,7 @@ export function AdminProvider({
         { data: rujukans },
         { data: kegiatans },
         { data: pItems },
+        { data: jalurs },
       ] = await Promise.all([
         supabase
           .from("profiles")
@@ -199,6 +222,11 @@ export function AdminProvider({
           .from("ploting_items")
           .select("*")
           .order("created_at", { ascending: true }),
+        supabase
+          .from("jalur_evakuasi")
+          .select("*")
+          .order("urutan", { ascending: true })
+          .order("created_at", { ascending: true }),
       ]);
 
       if (profs) {
@@ -220,6 +248,7 @@ export function AdminProvider({
       if (rujukans) setTitikRujukan(rujukans as TitikRujukan[]);
       if (kegiatans) setKegiatanPlotingList(kegiatans as KegiatanPloting[]);
       if (pItems) setPlotingItems(pItems as PlotingItem[]);
+      if (jalurs) setJalurEvakuasiList(jalurs as JalurEvakuasi[]);
       setLastRefreshedAt(new Date().toISOString());
     } finally {
       setRefreshing(false);
@@ -240,7 +269,7 @@ export function AdminProvider({
         });
     }
 
-    // Muat modul kegiatan_ploting & ploting_items saat mount
+    // Muat modul kegiatan_ploting, ploting_items & jalur_evakuasi saat mount
     Promise.all([
       supabase
         .from("kegiatan_ploting")
@@ -250,9 +279,15 @@ export function AdminProvider({
         .from("ploting_items")
         .select("*")
         .order("created_at", { ascending: true }),
-    ]).then(([kRes, iRes]) => {
+      supabase
+        .from("jalur_evakuasi")
+        .select("*")
+        .order("urutan", { ascending: true })
+        .order("created_at", { ascending: true }),
+    ]).then(([kRes, iRes, jRes]) => {
       if (kRes.data) setKegiatanPlotingList(kRes.data as KegiatanPloting[]);
       if (iRes.data) setPlotingItems(iRes.data as PlotingItem[]);
+      if (jRes.data) setJalurEvakuasiList(jRes.data as JalurEvakuasi[]);
     });
 
     const channel = supabase
@@ -388,6 +423,32 @@ export function AdminProvider({
           } else if (payload.eventType === "DELETE") {
             const oldRow = payload.old as { id: string };
             setPlotingItems((prev) => prev.filter((x) => x.id !== oldRow.id));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "jalur_evakuasi" },
+        (payload) => {
+          if (payload.eventType === "INSERT") {
+            const j = payload.new as JalurEvakuasi;
+            setJalurEvakuasiList((prev) =>
+              prev.some((x) => x.id === j.id)
+                ? prev
+                : [...prev, j].sort((a, b) => a.urutan - b.urutan)
+            );
+          } else if (payload.eventType === "UPDATE") {
+            const j = payload.new as JalurEvakuasi;
+            setJalurEvakuasiList((prev) =>
+              prev
+                .map((x) => (x.id === j.id ? j : x))
+                .sort((a, b) => a.urutan - b.urutan)
+            );
+          } else if (payload.eventType === "DELETE") {
+            const oldRow = payload.old as { id: string };
+            setJalurEvakuasiList((prev) =>
+              prev.filter((x) => x.id !== oldRow.id)
+            );
           }
         }
       )
@@ -789,6 +850,88 @@ export function AdminProvider({
     setPlotingItems((prev) => prev.filter((x) => x.id !== id));
   }, []);
 
+  const createJalurEvakuasi = useCallback(
+    async (input: JalurEvakuasiInput): Promise<JalurEvakuasi> => {
+      const payload = {
+        kegiatan_id: input.kegiatan_id ?? null,
+        nama_jalur: input.nama_jalur.trim().toUpperCase(),
+        start_lat: input.start_lat,
+        start_lng: input.start_lng,
+        end_lat: input.end_lat,
+        end_lng: input.end_lng,
+        posisi_kartu: input.posisi_kartu,
+        urutan: Number.isFinite(input.urutan) ? Number(input.urutan) : 0,
+        warna: input.warna?.trim() || "#E11D48",
+      };
+      const { data, error } = await supabaseRef.current
+        .from("jalur_evakuasi")
+        .insert(payload)
+        .select("*")
+        .single();
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal membuat panah jalur evakuasi.");
+      }
+      const created = data as JalurEvakuasi;
+      setJalurEvakuasiList((prev) =>
+        [...prev.filter((x) => x.id !== created.id), created].sort(
+          (a, b) => a.urutan - b.urutan
+        )
+      );
+      return created;
+    },
+    []
+  );
+
+  const updateJalurEvakuasi = useCallback(
+    async (
+      id: string,
+      input: Partial<JalurEvakuasiInput>
+    ): Promise<JalurEvakuasi> => {
+      const patch: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (input.kegiatan_id !== undefined) patch.kegiatan_id = input.kegiatan_id;
+      if (input.nama_jalur !== undefined)
+        patch.nama_jalur = input.nama_jalur.trim().toUpperCase();
+      if (input.start_lat !== undefined) patch.start_lat = input.start_lat;
+      if (input.start_lng !== undefined) patch.start_lng = input.start_lng;
+      if (input.end_lat !== undefined) patch.end_lat = input.end_lat;
+      if (input.end_lng !== undefined) patch.end_lng = input.end_lng;
+      if (input.posisi_kartu !== undefined) patch.posisi_kartu = input.posisi_kartu;
+      if (input.urutan !== undefined) patch.urutan = input.urutan;
+      if (input.warna !== undefined) patch.warna = input.warna;
+
+      const { data, error } = await supabaseRef.current
+        .from("jalur_evakuasi")
+        .update(patch)
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error || !data) {
+        throw new Error(error?.message || "Gagal memperbarui jalur evakuasi.");
+      }
+      const updated = data as JalurEvakuasi;
+      setJalurEvakuasiList((prev) =>
+        prev
+          .map((x) => (x.id === updated.id ? updated : x))
+          .sort((a, b) => a.urutan - b.urutan)
+      );
+      return updated;
+    },
+    []
+  );
+
+  const deleteJalurEvakuasi = useCallback(async (id: string) => {
+    const { error } = await supabaseRef.current
+      .from("jalur_evakuasi")
+      .delete()
+      .eq("id", id);
+    if (error) {
+      throw new Error(error.message);
+    }
+    setJalurEvakuasiList((prev) => prev.filter((x) => x.id !== id));
+  }, []);
+
   const syncRsDinkes = useCallback(async () => {
     const res = await fetch("/api/admin/sync-rs-dinkes", {
       method: "POST",
@@ -825,6 +968,7 @@ export function AdminProvider({
         titikRujukan,
         kegiatanPlotingList,
         plotingItems,
+        jalurEvakuasiList,
         realtimeStatus,
         lastRefreshedAt,
         refreshing,
@@ -845,6 +989,9 @@ export function AdminProvider({
         createPlotingItem,
         updatePlotingItem,
         deletePlotingItem,
+        createJalurEvakuasi,
+        updateJalurEvakuasi,
+        deleteJalurEvakuasi,
         syncRsDinkes,
         createOfficerAccount,
         logout,

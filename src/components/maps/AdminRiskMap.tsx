@@ -4,10 +4,16 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import * as maplibregl from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { jakartaRiskZones } from "@/data/jakartaRiskZones";
+import {
+  buildArrowShaftCenterLine,
+  buildBlockArrowPolygon,
+  getArrowAnchorLngLat,
+} from "@/lib/geo/evacuationGeometry";
 import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
 import { buildGoogleMapsPinUrl } from "@/lib/geo/osrmRoute";
 import type {
   JakartaRiskProperties,
+  JalurEvakuasi,
   LokasiPetugas,
   OfficerTrackingState,
   PlotingItem,
@@ -137,12 +143,15 @@ interface AdminRiskMapProps {
   radarZones: ZonaRisiko[];
   titikRujukan: TitikRujukan[];
   plotingItems: PlotingItem[];
+  jalurEvakuasiList: JalurEvakuasi[];
   showRiskLayer: boolean;
   showRadarLayer: boolean;
   showGovHospitalLayer: boolean;
   showPrivateHospitalLayer: boolean;
   showClinicLayer: boolean;
   showPlotingLayer: boolean;
+  showEvacuationLayer: boolean;
+  evacuationCardMode: boolean;
   showTraffic: boolean;
   basemap: BasemapId;
   selectedOfficerId: string | null;
@@ -152,6 +161,8 @@ interface AdminRiskMapProps {
   isPickingRadar: boolean;
   isPlottingRujukan: boolean;
   isPlottingKegiatanItem: boolean;
+  isPickingEvacuation: "start" | "end" | null;
+  draftEvacuationStart: { lat: number; lng: number } | null;
   movingPlotingItemId: string | null;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
@@ -164,10 +175,16 @@ interface AdminRiskMapProps {
   onPickRadarCoord: (lat: number, lng: number) => void;
   onPickPlotCoord: (lat: number, lng: number) => void;
   onPickPlotingCoord: (lat: number, lng: number) => void;
+  onPickEvacuationCoord: (lat: number, lng: number) => void;
   onMovePlotingItemCoord: (id: string, lat: number, lng: number) => void;
   onEditPlotingItem: (item: PlotingItem) => void;
   onDeletePlotingItem: (item: PlotingItem) => void;
   onStartMovePlotingItem: (item: PlotingItem) => void;
+  onEditJalurEvakuasi: (jalur: JalurEvakuasi) => void;
+  onReverseJalurEvakuasi: (jalur: JalurEvakuasi) => void;
+  onSwapCardSideJalur: (jalur: JalurEvakuasi) => void;
+  onDeleteJalurEvakuasi: (jalur: JalurEvakuasi) => void;
+  onArrowScreenPointsChange: (points: Record<string, { x: number; y: number }>) => void;
   onEditRujukan: (item: TitikRujukan) => void;
   onDeleteRujukan: (item: TitikRujukan) => void;
   onRequestHospitalRoute: (
@@ -230,12 +247,15 @@ export default function AdminRiskMap({
   radarZones,
   titikRujukan,
   plotingItems,
+  jalurEvakuasiList,
   showRiskLayer,
   showRadarLayer,
   showGovHospitalLayer,
   showPrivateHospitalLayer,
   showClinicLayer,
   showPlotingLayer,
+  showEvacuationLayer,
+  evacuationCardMode,
   showTraffic,
   basemap,
   selectedOfficerId,
@@ -245,6 +265,8 @@ export default function AdminRiskMap({
   isPickingRadar,
   isPlottingRujukan,
   isPlottingKegiatanItem,
+  isPickingEvacuation,
+  draftEvacuationStart,
   movingPlotingItemId,
   draftRadar,
   flyTarget,
@@ -257,10 +279,16 @@ export default function AdminRiskMap({
   onPickRadarCoord,
   onPickPlotCoord,
   onPickPlotingCoord,
+  onPickEvacuationCoord,
   onMovePlotingItemCoord,
   onEditPlotingItem,
   onDeletePlotingItem,
   onStartMovePlotingItem,
+  onEditJalurEvakuasi,
+  onReverseJalurEvakuasi,
+  onSwapCardSideJalur,
+  onDeleteJalurEvakuasi,
+  onArrowScreenPointsChange,
   onEditRujukan,
   onDeleteRujukan,
   onRequestHospitalRoute,
@@ -297,14 +325,23 @@ export default function AdminRiskMap({
   const isPickingRadarRef = useRef(isPickingRadar);
   const isPlottingRujukanRef = useRef(isPlottingRujukan);
   const isPlottingKegiatanItemRef = useRef(isPlottingKegiatanItem);
+  const isPickingEvacuationRef = useRef(isPickingEvacuation);
   const movingPlotingItemIdRef = useRef(movingPlotingItemId);
+  const evacuationCardModeRef = useRef(evacuationCardMode);
+  const jalurEvakuasiListRef = useRef(jalurEvakuasiList);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
   const onPickPlotCoordRef = useRef(onPickPlotCoord);
   const onPickPlotingCoordRef = useRef(onPickPlotingCoord);
+  const onPickEvacuationCoordRef = useRef(onPickEvacuationCoord);
   const onMovePlotingItemCoordRef = useRef(onMovePlotingItemCoord);
   const onEditPlotingItemRef = useRef(onEditPlotingItem);
   const onDeletePlotingItemRef = useRef(onDeletePlotingItem);
   const onStartMovePlotingItemRef = useRef(onStartMovePlotingItem);
+  const onEditJalurEvakuasiRef = useRef(onEditJalurEvakuasi);
+  const onReverseJalurEvakuasiRef = useRef(onReverseJalurEvakuasi);
+  const onSwapCardSideJalurRef = useRef(onSwapCardSideJalur);
+  const onDeleteJalurEvakuasiRef = useRef(onDeleteJalurEvakuasi);
+  const onArrowScreenPointsChangeRef = useRef(onArrowScreenPointsChange);
   const onMapViewChangeRef = useRef(onMapViewChange);
   const onEditRujukanRef = useRef(onEditRujukan);
   const onDeleteRujukanRef = useRef(onDeleteRujukan);
@@ -315,14 +352,23 @@ export default function AdminRiskMap({
   isPickingRadarRef.current = isPickingRadar;
   isPlottingRujukanRef.current = isPlottingRujukan;
   isPlottingKegiatanItemRef.current = isPlottingKegiatanItem;
+  isPickingEvacuationRef.current = isPickingEvacuation;
   movingPlotingItemIdRef.current = movingPlotingItemId;
+  evacuationCardModeRef.current = evacuationCardMode;
+  jalurEvakuasiListRef.current = jalurEvakuasiList;
   onPickRadarCoordRef.current = onPickRadarCoord;
   onPickPlotCoordRef.current = onPickPlotCoord;
   onPickPlotingCoordRef.current = onPickPlotingCoord;
+  onPickEvacuationCoordRef.current = onPickEvacuationCoord;
   onMovePlotingItemCoordRef.current = onMovePlotingItemCoord;
   onEditPlotingItemRef.current = onEditPlotingItem;
   onDeletePlotingItemRef.current = onDeletePlotingItem;
   onStartMovePlotingItemRef.current = onStartMovePlotingItem;
+  onEditJalurEvakuasiRef.current = onEditJalurEvakuasi;
+  onReverseJalurEvakuasiRef.current = onReverseJalurEvakuasi;
+  onSwapCardSideJalurRef.current = onSwapCardSideJalur;
+  onDeleteJalurEvakuasiRef.current = onDeleteJalurEvakuasi;
+  onArrowScreenPointsChangeRef.current = onArrowScreenPointsChange;
   onMapViewChangeRef.current = onMapViewChange;
   onEditRujukanRef.current = onEditRujukan;
   onDeleteRujukanRef.current = onDeleteRujukan;
@@ -360,6 +406,10 @@ export default function AdminRiskMap({
       touchZoomRotate: true,
       touchPitch: true,
       attributionControl: false,
+      canvasContextAttributes: {
+        preserveDrawingBuffer: true,
+        antialias: true,
+      },
     });
 
     map.addControl(
@@ -374,8 +424,28 @@ export default function AdminRiskMap({
       "bottom-right"
     );
 
+    const projectEvacuationArrows = () => {
+      if (!evacuationCardModeRef.current) return;
+      const next: Record<string, { x: number; y: number }> = {};
+      for (const j of jalurEvakuasiListRef.current) {
+        const anchor = getArrowAnchorLngLat(
+          j.start_lat,
+          j.start_lng,
+          j.end_lat,
+          j.end_lng
+        );
+        const pt = map.project(anchor);
+        if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+          next[j.id] = { x: pt.x, y: pt.y };
+        }
+      }
+      onArrowScreenPointsChangeRef.current(next);
+    };
+
     map.on("click", (e) => {
-      if (isPickingRadarRef.current) {
+      if (isPickingEvacuationRef.current) {
+        onPickEvacuationCoordRef.current(e.lngLat.lat, e.lngLat.lng);
+      } else if (isPickingRadarRef.current) {
         onPickRadarCoordRef.current(e.lngLat.lat, e.lngLat.lng);
       } else if (movingPlotingItemIdRef.current) {
         onMovePlotingItemCoordRef.current(
@@ -390,9 +460,12 @@ export default function AdminRiskMap({
       }
     });
 
+    map.on("move", projectEvacuationArrows);
+    map.on("resize", projectEvacuationArrows);
     map.on("moveend", () => {
       const center = map.getCenter();
       onMapViewChangeRef.current?.(center.lat, center.lng, map.getZoom());
+      projectEvacuationArrows();
     });
 
     map.on("dragstart", () => onAutoRotateChangeRef.current(false));
@@ -607,6 +680,176 @@ export default function AdminRiskMap({
             "line-color": ["coalesce", ["get", "_color"], "#0EA5E9"],
             "line-width": 4.5,
             "line-opacity": 0.98,
+          },
+        });
+      }
+
+      // Jalur Evakuasi (Panah Balok Merah Besar + Teks Nama Jalan Putih Bold)
+      if (!map.getSource("jalur-evakuasi-poly-source")) {
+        map.addSource("jalur-evakuasi-poly-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "jalur-evakuasi-casing",
+          type: "line",
+          source: "jalur-evakuasi-poly-source",
+          paint: {
+            "line-color": "#ffffff",
+            "line-width": 1.6,
+            "line-opacity": 0.72,
+          },
+        });
+        map.addLayer({
+          id: "jalur-evakuasi-fill",
+          type: "fill",
+          source: "jalur-evakuasi-poly-source",
+          paint: {
+            "fill-color": ["coalesce", ["get", "_warna"], "#E11D48"],
+            "fill-opacity": 0.94,
+          },
+        });
+
+        map.on("click", "jalur-evakuasi-fill", (e) => {
+          if (
+            isPickingRadarRef.current ||
+            isPlottingRujukanRef.current ||
+            isPlottingKegiatanItemRef.current ||
+            isPickingEvacuationRef.current ||
+            movingPlotingItemIdRef.current
+          ) {
+            return;
+          }
+          const f = e.features?.[0];
+          const id = String(f?.properties?.id ?? "");
+          const jalur = jalurEvakuasiListRef.current.find((j) => j.id === id);
+          if (!jalur) return;
+
+          const sideLabel =
+            jalur.posisi_kartu === "kiri" ? "Pindah ke Kanan" : "Pindah ke Kiri";
+          const popupEl = document.createElement("div");
+          popupEl.style.cssText =
+            "min-width:220px;max-width:270px;font-size:12px;color:#18181b;line-height:1.4;";
+          popupEl.innerHTML = `
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+              <span style="display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${escapeHtml(jalur.warna || "#E11D48")};">
+                JALUR EVAKUASI
+              </span>
+              <span style="font-size:10px;font-weight:700;color:#52525b;text-transform:uppercase;">
+                Kartu ${escapeHtml(jalur.posisi_kartu)}
+              </span>
+            </div>
+            <div style="font-weight:800;font-size:13.5px;color:#09090b;">${escapeHtml(jalur.nama_jalur)}</div>
+            <div style="margin-top:4px;font-size:10.5px;color:#71717a;font-family:monospace;">
+              Pangkal: ${jalur.start_lat.toFixed(5)}, ${jalur.start_lng.toFixed(5)}<br/>
+              Ujung: ${jalur.end_lat.toFixed(5)}, ${jalur.end_lng.toFixed(5)}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:8px;padding-top:8px;border-top:1px solid #e4e4e7;">
+              <button type="button" data-evac="edit" style="padding:5px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
+              <button type="button" data-evac="reverse" style="padding:5px 7px;border-radius:6px;border:1px solid #fda4af;background:#fff1f2;color:#be123c;font-size:11px;font-weight:700;cursor:pointer;">Balik Arah</button>
+              <button type="button" data-evac="swap" style="padding:5px 7px;border-radius:6px;border:1px solid #bae6fd;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;">${sideLabel}</button>
+              <button type="button" data-evac="delete" style="padding:5px 7px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer;">Hapus</button>
+            </div>
+          `;
+
+          const popup = new maplibregl.Popup({ offset: 12 })
+            .setLngLat(e.lngLat)
+            .setDOMContent(popupEl)
+            .addTo(map);
+
+          popupEl.querySelector('[data-evac="edit"]')?.addEventListener("click", () => {
+            popup.remove();
+            onEditJalurEvakuasiRef.current(jalur);
+          });
+          popupEl.querySelector('[data-evac="reverse"]')?.addEventListener("click", () => {
+            popup.remove();
+            onReverseJalurEvakuasiRef.current(jalur);
+          });
+          popupEl.querySelector('[data-evac="swap"]')?.addEventListener("click", () => {
+            popup.remove();
+            onSwapCardSideJalurRef.current(jalur);
+          });
+          popupEl.querySelector('[data-evac="delete"]')?.addEventListener("click", () => {
+            popup.remove();
+            onDeleteJalurEvakuasiRef.current(jalur);
+          });
+        });
+
+        map.on("mouseenter", "jalur-evakuasi-fill", () => {
+          if (
+            !isPickingRadarRef.current &&
+            !isPlottingRujukanRef.current &&
+            !isPlottingKegiatanItemRef.current &&
+            !isPickingEvacuationRef.current
+          ) {
+            map.getCanvas().style.cursor = "pointer";
+          }
+        });
+        map.on("mouseleave", "jalur-evakuasi-fill", () => {
+          if (
+            !isPickingRadarRef.current &&
+            !isPlottingRujukanRef.current &&
+            !isPlottingKegiatanItemRef.current &&
+            !isPickingEvacuationRef.current
+          ) {
+            map.getCanvas().style.cursor = "";
+          }
+        });
+      }
+
+      if (!map.getSource("jalur-evakuasi-label-source")) {
+        map.addSource("jalur-evakuasi-label-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "jalur-evakuasi-label",
+          type: "symbol",
+          source: "jalur-evakuasi-label-source",
+          layout: {
+            "symbol-placement": "line-center",
+            "text-field": ["get", "nama_jalur"],
+            "text-font": ["Noto Sans Bold", "Noto Sans Regular"],
+            "text-size": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              12,
+              10.5,
+              15,
+              13.5,
+              17,
+              16,
+            ],
+            "text-letter-spacing": 0.04,
+            "text-max-angle": 45,
+            "text-rotation-alignment": "map",
+            "text-pitch-alignment": "map",
+            "text-allow-overlap": true,
+            "text-ignore-placement": true,
+          },
+          paint: {
+            "text-color": "#ffffff",
+            "text-halo-color": "#881337",
+            "text-halo-width": 1.6,
+          },
+        });
+      }
+
+      if (!map.getSource("draft-evakuasi-source")) {
+        map.addSource("draft-evakuasi-source", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+        map.addLayer({
+          id: "draft-evakuasi-point",
+          type: "circle",
+          source: "draft-evakuasi-source",
+          paint: {
+            "circle-radius": 8,
+            "circle-color": "#E11D48",
+            "circle-stroke-color": "#ffffff",
+            "circle-stroke-width": 3,
           },
         });
       }
@@ -1484,12 +1727,138 @@ export default function AdminRiskMap({
     }
   }, [plotingItems, showPlotingLayer, movingPlotingItemId]);
 
+  // Sync Jalur Evakuasi Block Arrows + Street Labels
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+
+    const polySrc = map.getSource("jalur-evakuasi-poly-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    const labelSrc = map.getSource("jalur-evakuasi-label-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+
+    if (!showEvacuationLayer) {
+      polySrc?.setData({ type: "FeatureCollection", features: [] });
+      labelSrc?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    if (polySrc) {
+      polySrc.setData({
+        type: "FeatureCollection",
+        features: jalurEvakuasiList.map((j) => ({
+          type: "Feature",
+          geometry: {
+            type: "Polygon",
+            coordinates: buildBlockArrowPolygon(
+              j.start_lat,
+              j.start_lng,
+              j.end_lat,
+              j.end_lng
+            ),
+          },
+          properties: {
+            id: j.id,
+            nama_jalur: j.nama_jalur,
+            _warna: j.warna || "#E11D48",
+          },
+        })),
+      });
+    }
+
+    if (labelSrc) {
+      labelSrc.setData({
+        type: "FeatureCollection",
+        features: jalurEvakuasiList.map((j) => ({
+          type: "Feature",
+          geometry: {
+            type: "LineString",
+            coordinates: buildArrowShaftCenterLine(
+              j.start_lat,
+              j.start_lng,
+              j.end_lat,
+              j.end_lng
+            ),
+          },
+          properties: {
+            id: j.id,
+            nama_jalur: j.nama_jalur.toUpperCase(),
+          },
+        })),
+      });
+    }
+  }, [jalurEvakuasiList, showEvacuationLayer, styleRevision]);
+
+  // Sync Draft Pangkal Panah Evakuasi (Titik klik ke-1)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleReadyRef.current) return;
+    const src = map.getSource("draft-evakuasi-source") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src) return;
+
+    if (!isPickingEvacuation || !draftEvacuationStart) {
+      src.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+
+    src.setData({
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "Point",
+            coordinates: [draftEvacuationStart.lng, draftEvacuationStart.lat],
+          },
+          properties: {},
+        },
+      ],
+    });
+  }, [isPickingEvacuation, draftEvacuationStart, styleRevision]);
+
+  // Sync Screen Positions untuk Garis Penghubung Kartu Evakuasi
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !evacuationCardMode) {
+      if (!evacuationCardMode) {
+        onArrowScreenPointsChangeRef.current({});
+      }
+      return;
+    }
+
+    const computePoints = () => {
+      const next: Record<string, { x: number; y: number }> = {};
+      for (const j of jalurEvakuasiList) {
+        const anchor = getArrowAnchorLngLat(
+          j.start_lat,
+          j.start_lng,
+          j.end_lat,
+          j.end_lng
+        );
+        const pt = map.project(anchor);
+        if (Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+          next[j.id] = { x: pt.x, y: pt.y };
+        }
+      }
+      onArrowScreenPointsChangeRef.current(next);
+    };
+
+    computePoints();
+    const raf = requestAnimationFrame(computePoints);
+    return () => cancelAnimationFrame(raf);
+  }, [evacuationCardMode, jalurEvakuasiList, styleRevision]);
+
   return (
     <div
       className={`relative h-full w-full ${
         isPickingRadar ||
         isPlottingRujukan ||
         isPlottingKegiatanItem ||
+        Boolean(isPickingEvacuation) ||
         Boolean(movingPlotingItemId)
           ? "cursor-crosshair"
           : ""

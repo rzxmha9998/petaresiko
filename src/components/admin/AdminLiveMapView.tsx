@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
+  ArrowLeftRight,
+  ArrowRight,
   Building2,
   Compass,
   Crosshair,
@@ -13,6 +15,7 @@ import {
   Gauge,
   Globe,
   Layers,
+  LayoutGrid,
   LocateFixed,
   MapPin,
   Move,
@@ -34,7 +37,9 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { toPng } from "html-to-image";
 import { useAdminData } from "@/components/admin/AdminContext";
+import EvacuationInfographicOverlay from "@/components/admin/EvacuationInfographicOverlay";
 import PlotingSummaryCard from "@/components/admin/PlotingSummaryCard";
 import ModalShell from "@/components/common/ModalShell";
 import type {
@@ -50,17 +55,24 @@ import {
   getPlotingAssetMeta,
 } from "@/components/maps/plotingMarker";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
-import { formatDistanceKm, getNearestHospitals } from "@/lib/geo/nearestHospital";
+import {
+  formatDistanceKm,
+  getNearestHospitals,
+  haversineDistanceMeters,
+} from "@/lib/geo/nearestHospital";
 import {
   buildGoogleMapsDirectionsUrl,
+  fetchRoadRoute,
   findBestRoadRoute,
 } from "@/lib/geo/osrmRoute";
 import type {
+  JalurEvakuasi,
   KegiatanPloting,
   LokasiPetugas,
   OfficerTrackingState,
   PlotingItem,
   PlotingItemTipe,
+  PosisiKartuEvakuasi,
   TitikRujukan,
   TitikRujukanKategori,
 } from "@/types/database";
@@ -102,6 +114,7 @@ export default function AdminLiveMapView() {
     titikRujukan,
     kegiatanPlotingList,
     plotingItems,
+    jalurEvakuasiList,
     nowMs,
     requestingLocId,
     requestOfficerLocation,
@@ -117,6 +130,9 @@ export default function AdminLiveMapView() {
     createPlotingItem,
     updatePlotingItem,
     deletePlotingItem,
+    createJalurEvakuasi,
+    updateJalurEvakuasi,
+    deleteJalurEvakuasi,
     syncRsDinkes,
   } = useAdminData();
 
@@ -134,6 +150,8 @@ export default function AdminLiveMapView() {
   const [showPrivateHospitalLayer, setShowPrivateHospitalLayer] = useState(true);
   const [showClinicLayer, setShowClinicLayer] = useState(false);
   const [showPlotingLayer, setShowPlotingLayer] = useState(true);
+  const [showEvacuationLayer, setShowEvacuationLayer] = useState(true);
+  const [evacuationCardMode, setEvacuationCardMode] = useState(false);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -157,6 +175,46 @@ export default function AdminLiveMapView() {
   const [movingPlotingItemId, setMovingPlotingItemId] = useState<string | null>(
     null
   );
+
+  // Modul Jalur Evakuasi & Kartu Infografis State
+  const exportRootRef = useRef<HTMLDivElement | null>(null);
+  const [isPickingEvacuation, setIsPickingEvacuation] = useState<
+    "start" | "end" | null
+  >(null);
+  const [draftEvacStart, setDraftEvacStart] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [evacModalOpen, setEvacModalOpen] = useState(false);
+  const [editingJalur, setEditingJalur] = useState<JalurEvakuasi | null>(null);
+  const [savingEvac, setSavingEvac] = useState(false);
+  const [evacError, setEvacError] = useState<string | null>(null);
+  const [evacForm, setEvacForm] = useState<{
+    kegiatan_id: string;
+    nama_jalur: string;
+    start_lat: number;
+    start_lng: number;
+    end_lat: number;
+    end_lng: number;
+    posisi_kartu: PosisiKartuEvakuasi;
+    urutan: number;
+    warna: string;
+  }>({
+    kegiatan_id: "",
+    nama_jalur: "",
+    start_lat: -6.195,
+    start_lng: 106.823,
+    end_lat: -6.19,
+    end_lng: 106.823,
+    posisi_kartu: "kiri",
+    urutan: 1,
+    warna: "#E11D48",
+  });
+  const [arrowScreenPoints, setArrowScreenPoints] = useState<
+    Record<string, { x: number; y: number }>
+  >({});
+  const [exportingPng, setExportingPng] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
   const [kegiatanNama, setKegiatanNama] = useState("");
@@ -216,6 +274,13 @@ export default function AdminLiveMapView() {
         : [],
     [plotingItems, activeKegiatan]
   );
+
+  const activeJalurEvakuasi = useMemo(() => {
+    if (!activeKegiatan) return jalurEvakuasiList;
+    return jalurEvakuasiList.filter(
+      (j) => j.kegiatan_id === activeKegiatan.id || j.kegiatan_id === null
+    );
+  }, [jalurEvakuasiList, activeKegiatan]);
 
   const [selectedOfficerId, setSelectedOfficerId] = useState<string | null>(null);
   const [routeOfficerId, setRouteOfficerId] = useState<string | null>(null);
@@ -800,20 +865,255 @@ export default function AdminLiveMapView() {
     }
   };
 
+  // --- Handlers Jalur Evakuasi & Mode Kartu Evakuasi ---
+  const handleStartPickEvacuation = () => {
+    setIsPickingRadar(false);
+    setIsPlottingRujukan(false);
+    setActivePlotingType(null);
+    setPlotPickerOpen(false);
+    setMovingPlotingItemId(null);
+    setShowEvacuationLayer(true);
+    if (isPickingEvacuation) {
+      setIsPickingEvacuation(null);
+      setDraftEvacStart(null);
+    } else {
+      setDraftEvacStart(null);
+      setIsPickingEvacuation("start");
+    }
+  };
+
+  const handlePickEvacuationCoord = (lat: number, lng: number) => {
+    const fixedLat = Number(lat.toFixed(6));
+    const fixedLng = Number(lng.toFixed(6));
+    if (isPickingEvacuation === "start") {
+      setDraftEvacStart({ lat: fixedLat, lng: fixedLng });
+      setIsPickingEvacuation("end");
+      return;
+    }
+    if (isPickingEvacuation === "end" && draftEvacStart) {
+      const autoSide: PosisiKartuEvakuasi =
+        fixedLng < draftEvacStart.lng ? "kiri" : "kanan";
+      setEditingJalur(null);
+      setEvacError(null);
+      setEvacForm({
+        kegiatan_id: activeKegiatan?.id ?? "",
+        nama_jalur: "",
+        start_lat: draftEvacStart.lat,
+        start_lng: draftEvacStart.lng,
+        end_lat: fixedLat,
+        end_lng: fixedLng,
+        posisi_kartu: autoSide,
+        urutan: activeJalurEvakuasi.length + 1,
+        warna: "#E11D48",
+      });
+      setIsPickingEvacuation(null);
+      setDraftEvacStart(null);
+      setEvacModalOpen(true);
+    }
+  };
+
+  const handleEditJalurEvakuasi = (jalur: JalurEvakuasi) => {
+    setEditingJalur(jalur);
+    setEvacError(null);
+    setEvacForm({
+      kegiatan_id: jalur.kegiatan_id ?? "",
+      nama_jalur: jalur.nama_jalur,
+      start_lat: jalur.start_lat,
+      start_lng: jalur.start_lng,
+      end_lat: jalur.end_lat,
+      end_lng: jalur.end_lng,
+      posisi_kartu: jalur.posisi_kartu,
+      urutan: jalur.urutan,
+      warna: jalur.warna || "#E11D48",
+    });
+    setEvacModalOpen(true);
+  };
+
+  const handleReverseJalurEvakuasi = async (jalur: JalurEvakuasi) => {
+    try {
+      await updateJalurEvakuasi(jalur.id, {
+        start_lat: jalur.end_lat,
+        start_lng: jalur.end_lng,
+        end_lat: jalur.start_lat,
+        end_lng: jalur.start_lng,
+      });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal membalik arah panah."
+      );
+    }
+  };
+
+  const handleSwapCardSideJalur = async (jalur: JalurEvakuasi) => {
+    const nextSide: PosisiKartuEvakuasi =
+      jalur.posisi_kartu === "kiri" ? "kanan" : "kiri";
+    try {
+      await updateJalurEvakuasi(jalur.id, { posisi_kartu: nextSide });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal memindahkan sisi kartu."
+      );
+    }
+  };
+
+  const handleDeleteJalurEvakuasi = async (jalur: JalurEvakuasi) => {
+    if (!window.confirm(`Hapus panah jalur "${jalur.nama_jalur}"?`)) return;
+    try {
+      await deleteJalurEvakuasi(jalur.id);
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal menghapus jalur evakuasi."
+      );
+    }
+  };
+
+  const handleSaveEvacForm = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!evacForm.nama_jalur.trim()) {
+      setEvacError("Nama jalan / jalur evakuasi wajib diisi.");
+      return;
+    }
+    setSavingEvac(true);
+    setEvacError(null);
+    try {
+      const payload = {
+        kegiatan_id: evacForm.kegiatan_id || null,
+        nama_jalur: evacForm.nama_jalur.trim().toUpperCase(),
+        start_lat: evacForm.start_lat,
+        start_lng: evacForm.start_lng,
+        end_lat: evacForm.end_lat,
+        end_lng: evacForm.end_lng,
+        posisi_kartu: evacForm.posisi_kartu,
+        urutan: evacForm.urutan,
+        warna: evacForm.warna || "#E11D48",
+      };
+      if (editingJalur) {
+        await updateJalurEvakuasi(editingJalur.id, payload);
+      } else {
+        await createJalurEvakuasi(payload);
+      }
+      setShowEvacuationLayer(true);
+      setEvacModalOpen(false);
+    } catch (err) {
+      setEvacError(
+        err instanceof Error ? err.message : "Gagal menyimpan jalur evakuasi."
+      );
+    } finally {
+      setSavingEvac(false);
+    }
+  };
+
+  const handleSelectHospitalFromEvacCard = async (
+    jalur: JalurEvakuasi,
+    hospital: TitikRujukan
+  ) => {
+    if (hospital.kategori === "rs_pemerintah") {
+      setShowGovHospitalLayer(true);
+    } else if (hospital.kategori === "rs_swasta") {
+      setShowPrivateHospitalLayer(true);
+    }
+    setRouteErrorMsg(null);
+    setLoadingRouteMsg(
+      `Menghitung rute dari ${jalur.nama_jalur} ke ${hospital.nama}...`
+    );
+    try {
+      const from = { lat: jalur.end_lat, lng: jalur.end_lng };
+      const to = { lat: hospital.lat, lng: hospital.lng };
+      const route = await fetchRoadRoute(from, to);
+      const distFallback = haversineDistanceMeters(
+        from.lat,
+        from.lng,
+        to.lat,
+        to.lng
+      );
+      setActiveHospitalRoute({
+        officerId: jalur.id,
+        officerName: jalur.nama_jalur,
+        fromLat: from.lat,
+        fromLng: from.lng,
+        kategori:
+          hospital.kategori === "rs_pemerintah" ? "rs_pemerintah" : "rs_swasta",
+        hospital,
+        coordinates: route
+          ? route.coordinates
+          : [
+              [from.lng, from.lat],
+              [to.lng, to.lat],
+            ],
+        distanceMeters: route ? route.distanceMeters : distFallback,
+        durationSeconds: route
+          ? route.durationSeconds
+          : Math.max(60, Math.round((distFallback / 1000 / 30) * 3600)),
+        trafficDelaySeconds: route?.trafficDelaySeconds,
+        provider: route?.provider ?? "fallback",
+        fallback: route ? route.fallback : true,
+      });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error ? err.message : "Gagal menghitung rute ke RS."
+      );
+    } finally {
+      setLoadingRouteMsg(null);
+    }
+  };
+
+  const handleExportEvacuationPng = async () => {
+    const target = exportRootRef.current;
+    if (!target) return;
+    setExportingPng(true);
+    setExportError(null);
+    try {
+      const dataUrl = await toPng(target, {
+        pixelRatio: 2,
+        cacheBust: false,
+        filter: (node) => {
+          if (node instanceof HTMLElement && node.classList.contains("no-export")) {
+            return false;
+          }
+          return true;
+        },
+      });
+      const link = document.createElement("a");
+      const slug = (activeKegiatan?.nama_kegiatan ?? "jakarta")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      link.download = `jalur-evakuasi-${slug || "siagagis"}.png`;
+      link.href = dataUrl;
+      link.click();
+    } catch (err) {
+      setExportError(
+        showTraffic
+          ? "Ekspor PNG terblokir oleh tile Lalu Lintas. Matikan layer Lalu Lintas sebentar lalu coba lagi."
+          : err instanceof Error
+            ? `Gagal mengekspor PNG: ${err.message}`
+            : "Gagal mengekspor PNG peta evakuasi."
+      );
+    } finally {
+      setExportingPng(false);
+    }
+  };
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#090b0f]">
+    <div
+      ref={exportRootRef}
+      className="relative h-full w-full overflow-hidden bg-[#090b0f]"
+    >
       {/* Full-Screen Map */}
       <AdminRiskMap
         officers={officers}
         radarZones={radarZones}
         titikRujukan={titikRujukan}
         plotingItems={activePlotingItems}
+        jalurEvakuasiList={activeJalurEvakuasi}
         showRiskLayer={showRiskLayer}
         showRadarLayer={showRadarLayer}
         showGovHospitalLayer={showGovHospitalLayer}
         showPrivateHospitalLayer={showPrivateHospitalLayer}
         showClinicLayer={showClinicLayer}
         showPlotingLayer={showPlotingLayer}
+        showEvacuationLayer={showEvacuationLayer}
+        evacuationCardMode={evacuationCardMode}
         showTraffic={showTraffic}
         basemap={basemap}
         selectedOfficerId={selectedOfficerId}
@@ -823,6 +1123,8 @@ export default function AdminLiveMapView() {
         isPickingRadar={isPickingRadar}
         isPlottingRujukan={isPlottingRujukan}
         isPlottingKegiatanItem={activePlotingType !== null}
+        isPickingEvacuation={isPickingEvacuation}
+        draftEvacuationStart={draftEvacStart}
         movingPlotingItemId={movingPlotingItemId}
         draftRadar={draftRadar}
         flyTarget={flyTarget}
@@ -839,12 +1141,18 @@ export default function AdminLiveMapView() {
         }
         onPickPlotCoord={handlePickPlotCoord}
         onPickPlotingCoord={handlePickPlotingCoord}
+        onPickEvacuationCoord={handlePickEvacuationCoord}
         onMovePlotingItemCoord={(id, lat, lng) =>
           void handleMovePlotingItemCoord(id, lat, lng)
         }
         onEditPlotingItem={handleEditPlotingItem}
         onDeletePlotingItem={(item) => void handleDeletePlotingItem(item)}
         onStartMovePlotingItem={handleStartMovePlotingItem}
+        onEditJalurEvakuasi={handleEditJalurEvakuasi}
+        onReverseJalurEvakuasi={(jalur) => void handleReverseJalurEvakuasi(jalur)}
+        onSwapCardSideJalur={(jalur) => void handleSwapCardSideJalur(jalur)}
+        onDeleteJalurEvakuasi={(jalur) => void handleDeleteJalurEvakuasi(jalur)}
+        onArrowScreenPointsChange={setArrowScreenPoints}
         onEditRujukan={handleEditRujukan}
         onDeleteRujukan={(item) => void handleDeleteRujukan(item)}
         onRequestHospitalRoute={(oId, kat) =>
@@ -852,8 +1160,31 @@ export default function AdminLiveMapView() {
         }
       />
 
+      {/* Mode Kartu Evakuasi (Infografis Peta Satelit + Kartu RS Kiri/Kanan) */}
+      {evacuationCardMode && (
+        <EvacuationInfographicOverlay
+          title={
+            activeKegiatan
+              ? `JALUR EVAKUASI ${activeKegiatan.nama_kegiatan}`
+              : "JALUR EVAKUASI"
+          }
+          jalurList={activeJalurEvakuasi}
+          titikRujukan={titikRujukan}
+          arrowScreenPoints={arrowScreenPoints}
+          containerRef={exportRootRef}
+          exporting={exportingPng}
+          exportError={exportError}
+          onClearExportError={() => setExportError(null)}
+          onExportPng={() => void handleExportEvacuationPng()}
+          onExit={() => setEvacuationCardMode(false)}
+          onSelectHospital={(jalur, hospital) =>
+            void handleSelectHospitalFromEvacCard(jalur, hospital)
+          }
+        />
+      )}
+
       {/* Mode Briefing (Print / Screenshot Infografis Bersih) */}
-      {briefingMode && activeKegiatan && (
+      {briefingMode && !evacuationCardMode && activeKegiatan && (
         <>
           <div className="panel-enter absolute left-3 top-3 z-[460] w-[265px]">
             <PlotingSummaryCard
@@ -884,8 +1215,8 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Top-Left Floating Drawer Toggle */}
-      {!briefingMode && (
-        <div className="no-print panel-enter absolute left-2.5 top-2.5 z-[400] flex flex-wrap items-center gap-1.5">
+      {!briefingMode && !evacuationCardMode && (
+        <div className="no-print no-export panel-enter absolute left-2.5 top-2.5 z-[400] flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setDrawerOpen((v) => !v)}
@@ -948,11 +1279,39 @@ export default function AdminLiveMapView() {
               </button>
             </div>
           )}
+          {isPickingEvacuation && (
+            <div className="flex items-center gap-2 rounded-xl border border-rose-500/70 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-rose-200 shadow-xl">
+              <span>
+                {isPickingEvacuation === "start" ? (
+                  <>
+                    Langkah 1/2: Klik <b className="text-white">titik pangkal</b>{" "}
+                    panah evakuasi di peta
+                  </>
+                ) : (
+                  <>
+                    Langkah 2/2: Klik{" "}
+                    <b className="text-white">ujung arah keluar</b> panah evakuasi
+                  </>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPickingEvacuation(null);
+                  setDraftEvacStart(null);
+                }}
+                className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
+              >
+                Batal
+              </button>
+            </div>
+          )}
           {!drawerOpen &&
             activeKegiatan &&
             !isPickingRadar &&
             !isPlottingRujukan &&
             !activePlotingType &&
+            !isPickingEvacuation &&
             !movingPlotingItemId && (
               <div className="flex items-center gap-1.5 rounded-xl border border-teal-500/40 bg-[#0d1118]/95 px-2.5 py-1.5 text-[11px] shadow-xl">
                 <button
@@ -983,9 +1342,9 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Top-Right Floating Layer, Basemap & 3D Camera Toolbar (2 Baris Rapi, Anti-Menciut) */}
-      {!briefingMode && (
-        <div className="no-print panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
-          {/* Baris 1: Layer & Ploting */}
+      {!briefingMode && !evacuationCardMode && (
+        <div className="no-print no-export panel-enter absolute right-2.5 top-2.5 z-[400] flex max-w-[calc(100%-1.25rem)] flex-col items-end gap-1.5">
+          {/* Baris 1: Layer, Ploting & Evakuasi */}
           <div className="flex max-w-full flex-wrap items-center justify-end gap-1 rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 p-1.5 shadow-xl">
             <button
               type="button"
@@ -1065,6 +1424,19 @@ export default function AdminLiveMapView() {
             </button>
             <button
               type="button"
+              onClick={() => setShowEvacuationLayer((v) => !v)}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                showEvacuationLayer
+                  ? "bg-rose-500/20 text-rose-300"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Tampilkan / Sembunyikan Panah Jalur Evakuasi"
+            >
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+              <span>Evakuasi</span>
+            </button>
+            <button
+              type="button"
               onClick={handleToggleTraffic}
               className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
                 showTraffic
@@ -1087,6 +1459,8 @@ export default function AdminLiveMapView() {
                   setIsPlottingRujukan(false);
                   setPlotPickerOpen(false);
                 } else {
+                  setIsPickingEvacuation(null);
+                  setDraftEvacStart(null);
                   setPlotPickerOpen((v) => !v);
                 }
               }}
@@ -1102,6 +1476,42 @@ export default function AdminLiveMapView() {
                   ? "Batal Ploting"
                   : "Ploting"}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleStartPickEvacuation}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                isPickingEvacuation
+                  ? "bg-rose-500 text-white"
+                  : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+              }`}
+              title="Buat panah balok merah jalur evakuasi di peta (klik pangkal lalu ujung)"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {isPickingEvacuation ? "Batal Panah" : "Panah Evakuasi"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsPickingRadar(false);
+                setIsPlottingRujukan(false);
+                setActivePlotingType(null);
+                setPlotPickerOpen(false);
+                setIsPickingEvacuation(null);
+                setDraftEvacStart(null);
+                setDrawerOpen(false);
+                setShowEvacuationLayer(true);
+                setEvacuationCardMode(true);
+              }}
+              className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border border-rose-500/40 bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-rose-500"
+              title="Buka tampilan infografis kartu RS terdekat kiri & kanan peta siap ekspor PNG"
+            >
+              <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+              <span>Mode Kartu Evakuasi</span>
             </button>
           </div>
 
@@ -1274,8 +1684,8 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Collapsible Floating Control Drawer */}
-      {!briefingMode && drawerOpen && (
-        <aside className="no-print panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
+      {!briefingMode && !evacuationCardMode && drawerOpen && (
+        <aside className="no-print no-export panel-enter absolute bottom-3 left-2.5 top-14 z-[450] flex w-[calc(100vw-1.25rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#0d1118] shadow-md">
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"
@@ -1521,6 +1931,118 @@ export default function AdminLiveMapView() {
                     ).
                   </div>
                 )}
+
+                {/* Daftar Panah Jalur Evakuasi */}
+                <div className="space-y-2 rounded-xl border border-rose-500/30 bg-[#0b0e14] p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-bold text-rose-300">
+                        Panah Jalur Evakuasi ({activeJalurEvakuasi.length})
+                      </div>
+                      <div className="text-[10px] text-zinc-400">
+                        Panah merah + Kartu RS terdekat kiri/kanan
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          handleStartPickEvacuation();
+                        }}
+                        className="btn-tactile cursor-pointer rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-rose-500"
+                      >
+                        + Panah
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          setShowEvacuationLayer(true);
+                          setEvacuationCardMode(true);
+                        }}
+                        className="btn-tactile cursor-pointer rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/25"
+                      >
+                        Kartu
+                      </button>
+                    </div>
+                  </div>
+
+                  {activeJalurEvakuasi.length === 0 ? (
+                    <div className="rounded-lg border border-zinc-800/80 bg-[#090c11] p-2.5 text-center text-[11px] text-zinc-400">
+                      Belum ada panah evakuasi. Klik{" "}
+                      <b className="text-rose-300">+ Panah</b> lalu klik pangkal
+                      dan ujung arah keluar di peta.
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {activeJalurEvakuasi.map((jalur) => (
+                        <div
+                          key={jalur.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-[#090c11] p-2 text-xs"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFlyTarget({
+                                lat: (jalur.start_lat + jalur.end_lat) / 2,
+                                lng: (jalur.start_lng + jalur.end_lng) / 2,
+                                zoom: 16,
+                                seq: Date.now(),
+                              })
+                            }
+                            className="min-w-0 flex-1 cursor-pointer text-left"
+                          >
+                            <div className="truncate font-bold text-zinc-100">
+                              {jalur.nama_jalur}
+                            </div>
+                            <div className="text-[10px] text-zinc-400">
+                              Kartu:{" "}
+                              <span className="font-semibold uppercase text-rose-300">
+                                {jalur.posisi_kartu}
+                              </span>{" "}
+                              • Urutan #{jalur.urutan}
+                            </div>
+                          </button>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleEditJalurEvakuasi(jalur)}
+                              className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                              title="Edit nama / posisi"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleReverseJalurEvakuasi(jalur)}
+                              className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-rose-300"
+                              title="Balik arah panah"
+                            >
+                              <ArrowLeftRight className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleSwapCardSideJalur(jalur)}
+                              className="cursor-pointer rounded-md px-1.5 py-0.5 text-[10px] font-bold text-sky-300 hover:bg-zinc-800"
+                              title="Pindah sisi kartu (Kiri / Kanan)"
+                            >
+                              {jalur.posisi_kartu === "kiri" ? "→Ka" : "←Ki"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteJalurEvakuasi(jalur)}
+                              className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
+                              title="Hapus panah"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2030,9 +2552,9 @@ export default function AdminLiveMapView() {
       )}
 
       {/* Legenda Mini Layer Lalu Lintas Real-Time */}
-      {!briefingMode && showTraffic && (
+      {!briefingMode && !evacuationCardMode && showTraffic && (
         <div
-          className={`no-print panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
+          className={`no-print no-export panel-enter absolute bottom-3 z-[395] rounded-xl border border-zinc-700/80 bg-[#0d1118]/95 px-3 py-2 text-[11px] text-zinc-200 shadow-xl transition-all ${
             drawerOpen ? "left-2.5 sm:left-[23.75rem]" : "left-2.5"
           }`}
         >
@@ -2059,7 +2581,7 @@ export default function AdminLiveMapView() {
 
       {/* Loading / Error Toast for OSRM/TomTom Route */}
       {(loadingRouteMsg || routeErrorMsg) && (
-        <div className="no-print panel-enter absolute bottom-5 left-1/2 z-[420] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
+        <div className="no-print no-export panel-enter absolute bottom-5 left-1/2 z-[470] -translate-x-1/2 rounded-xl border border-zinc-700 bg-[#0d1118]/95 px-4 py-2.5 text-xs shadow-2xl">
           {loadingRouteMsg ? (
             <span className="font-semibold text-sky-300">{loadingRouteMsg}</span>
           ) : (
@@ -2079,7 +2601,7 @@ export default function AdminLiveMapView() {
 
       {/* Compact Active Hospital Route Banner */}
       {!briefingMode && activeHospitalRoute && (
-        <div className="no-print panel-enter absolute bottom-4 left-1/2 z-[410] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-zinc-700/90 bg-[#0d1118]/95 p-3.5 shadow-2xl">
+        <div className="no-print no-export panel-enter absolute bottom-4 left-1/2 z-[470] w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 rounded-2xl border border-zinc-700/90 bg-[#0d1118]/95 p-3.5 shadow-2xl">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -2637,6 +3159,189 @@ export default function AdminLiveMapView() {
                 : editingPlotingItem
                   ? "Simpan Perubahan"
                   : "Simpan Item"}
+            </button>
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Tambah / Edit Panah Jalur Evakuasi */}
+      <ModalShell
+        open={evacModalOpen}
+        onClose={() => setEvacModalOpen(false)}
+        title={
+          editingJalur
+            ? `Edit Panah: ${editingJalur.nama_jalur}`
+            : "Simpan Panah Jalur Evakuasi"
+        }
+        subtitle="Nama jalan tampil putih tebal di dalam badan panah merah. RS terdekat dihitung otomatis dari ujung panah."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveEvacForm} className="space-y-3 text-xs">
+          <div>
+            <label className="mb-1 block font-semibold text-zinc-300">
+              Nama Jalan / Jalur Evakuasi *
+            </label>
+            <input
+              type="text"
+              required
+              value={evacForm.nama_jalur}
+              onChange={(e) =>
+                setEvacForm((p) => ({
+                  ...p,
+                  nama_jalur: e.target.value.toUpperCase(),
+                }))
+              }
+              placeholder="Contoh: JL. M.H THAMRIN"
+              className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 font-bold uppercase text-zinc-100 placeholder:normal-case placeholder:font-normal placeholder:text-zinc-500 focus:border-rose-500 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Posisi Kartu RS
+              </label>
+              <select
+                value={evacForm.posisi_kartu}
+                onChange={(e) =>
+                  setEvacForm((p) => ({
+                    ...p,
+                    posisi_kartu: e.target.value as PosisiKartuEvakuasi,
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 focus:border-rose-500 focus:outline-none"
+              >
+                <option value="kiri">Sisi Kiri Peta</option>
+                <option value="kanan">Sisi Kanan Peta</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Urutan Kartu
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={evacForm.urutan}
+                onChange={(e) =>
+                  setEvacForm((p) => ({
+                    ...p,
+                    urutan: Number(e.target.value) || 0,
+                  }))
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 font-mono text-zinc-100 focus:border-rose-500 focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {kegiatanPlotingList.length > 0 && (
+            <div>
+              <label className="mb-1 block font-semibold text-zinc-300">
+                Kaitkan dengan Kegiatan (Opsional)
+              </label>
+              <select
+                value={evacForm.kegiatan_id}
+                onChange={(e) =>
+                  setEvacForm((p) => ({ ...p, kegiatan_id: e.target.value }))
+                }
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900/90 px-3 py-2 text-zinc-100 focus:border-rose-500 focus:outline-none"
+              >
+                <option value="">Umum (Semua Kegiatan)</option>
+                {kegiatanPlotingList.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.nama_kegiatan}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="mb-1.5 block font-semibold text-zinc-300">
+              Warna Panah
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { label: "Merah Evakuasi", hex: "#E11D48" },
+                { label: "Merah Tegas", hex: "#DC2626" },
+                { label: "Oranye Darurat", hex: "#EA580C" },
+              ].map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => setEvacForm((p) => ({ ...p, warna: c.hex }))}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                    evacForm.warna === c.hex
+                      ? "border-white bg-zinc-800 text-white"
+                      : "border-zinc-700 bg-zinc-900 text-zinc-300 hover:border-zinc-500"
+                  }`}
+                >
+                  <span
+                    className="h-3 w-3 rounded-full border border-white/40"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                  <span>{c.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] text-zinc-400">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-zinc-300">Koordinat Panah</span>
+              <button
+                type="button"
+                onClick={() =>
+                  setEvacForm((p) => ({
+                    ...p,
+                    start_lat: p.end_lat,
+                    start_lng: p.end_lng,
+                    end_lat: p.start_lat,
+                    end_lng: p.start_lng,
+                  }))
+                }
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25"
+              >
+                <ArrowLeftRight className="h-3 w-3" />
+                <span>Balik Arah</span>
+              </button>
+            </div>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 font-mono text-[10.5px]">
+              <div>
+                Pangkal: {evacForm.start_lat.toFixed(5)},{" "}
+                {evacForm.start_lng.toFixed(5)}
+              </div>
+              <div>
+                Ujung: {evacForm.end_lat.toFixed(5)}, {evacForm.end_lng.toFixed(5)}
+              </div>
+            </div>
+          </div>
+
+          {evacError && (
+            <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">
+              {evacError}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setEvacModalOpen(false)}
+              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={savingEvac}
+              className="btn-tactile cursor-pointer rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+            >
+              {savingEvac
+                ? "Menyimpan..."
+                : editingJalur
+                  ? "Simpan Perubahan"
+                  : "Simpan Panah"}
             </button>
           </div>
         </form>

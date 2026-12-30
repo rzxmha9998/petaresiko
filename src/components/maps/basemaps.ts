@@ -14,8 +14,12 @@ export const OPENFREEMAP_DARK_STYLE =
 export const OPENFREEMAP_LIBERTY_STYLE =
   "https://tiles.openfreemap.org/styles/liberty";
 
+export const OPENFREEMAP_GLYPHS =
+  "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf";
+
 export const SATELLITE_RASTER_STYLE: StyleSpecification = {
   version: 8,
+  glyphs: OPENFREEMAP_GLYPHS,
   sources: {
     "esri-satellite": {
       type: "raster",
@@ -41,6 +45,7 @@ export const SATELLITE_RASTER_STYLE: StyleSpecification = {
 
 export const DARK_FALLBACK_STYLE: StyleSpecification = {
   version: 8,
+  glyphs: OPENFREEMAP_GLYPHS,
   sources: {
     "carto-dark": {
       type: "raster",
@@ -67,6 +72,7 @@ export const DARK_FALLBACK_STYLE: StyleSpecification = {
 
 export const VOYAGER_FALLBACK_STYLE: StyleSpecification = {
   version: 8,
+  glyphs: OPENFREEMAP_GLYPHS,
   sources: {
     "carto-voyager": {
       type: "raster",
