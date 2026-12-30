@@ -79,6 +79,7 @@ class ZonaRisiko {
   final double? fillOpacity;
   final String? deskripsi;
   final String? groupId;
+  final DateTime? createdAt;
 
   const ZonaRisiko({
     required this.id,
@@ -93,6 +94,7 @@ class ZonaRisiko {
     this.fillOpacity,
     this.deskripsi,
     this.groupId,
+    this.createdAt,
   });
 
   factory ZonaRisiko.fromJson(Map<String, dynamic> json) {
@@ -109,6 +111,9 @@ class ZonaRisiko {
       fillOpacity: (json['fill_opacity'] as num?)?.toDouble(),
       deskripsi: json['deskripsi'] as String?,
       groupId: json['group_id'] as String?,
+      createdAt: json['created_at'] != null
+          ? DateTime.tryParse(json['created_at'] as String)
+          : null,
     );
   }
 }

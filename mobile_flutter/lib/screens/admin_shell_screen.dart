@@ -24,7 +24,28 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   final Map<String, OfficerLivePosition> _officerPositions = {};
   List<ZonaRisiko> _radarZones = [];
   List<TmaBanjir> _tmaList = [];
+  List<TitikRujukan> _titikRujukan = [];
+  List<KegiatanPloting> _kegiatanList = [];
+  List<PlotingItem> _plotingItems = [];
+  List<JalurEvakuasi> _jalurEvakuasi = [];
   ({double lat, double lng, int seq})? _focusTarget;
+
+  String? get _activeKegiatanId =>
+      _kegiatanList.isNotEmpty ? _kegiatanList.first.id : null;
+
+  List<PlotingItem> get _activePlotingItems {
+    final activeId = _activeKegiatanId;
+    if (activeId == null) return _plotingItems;
+    return _plotingItems.where((item) => item.kegiatanId == activeId).toList();
+  }
+
+  List<JalurEvakuasi> get _activeJalurEvakuasi {
+    final activeId = _activeKegiatanId;
+    if (activeId == null) return _jalurEvakuasi;
+    return _jalurEvakuasi
+        .where((j) => j.kegiatanId == activeId || j.kegiatanId == null)
+        .toList();
+  }
 
   RealtimeChannel? _realtimeChannel;
   Timer? _autoRefreshTimer;
@@ -59,6 +80,29 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           .from('tma_banjir')
           .select()
           .order('pintu_air', ascending: true);
+      final rujukanRaw = await _supabase
+          .from('titik_rujukan')
+          .select()
+          .eq('is_valid_coord', true)
+          .inFilter('kategori', [
+            'rs_pemerintah',
+            'rs_swasta',
+            'puskesmas',
+            'pustu',
+          ])
+          .order('nama', ascending: true);
+      final kegiatanRaw = await _supabase
+          .from('kegiatan_ploting')
+          .select()
+          .order('created_at', ascending: false);
+      final plotingRaw = await _supabase
+          .from('ploting_items')
+          .select()
+          .order('created_at', ascending: true);
+      final jalurRaw = await _supabase
+          .from('jalur_evakuasi')
+          .select()
+          .order('urutan', ascending: true);
 
       _officerProfiles.clear();
       for (final p in (profsRaw as List<dynamic>)) {
@@ -81,6 +125,22 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
 
       _tmaList = (tmaRaw as List<dynamic>)
           .map((e) => TmaBanjir.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _titikRujukan = (rujukanRaw as List<dynamic>)
+          .map((e) => TitikRujukan.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _kegiatanList = (kegiatanRaw as List<dynamic>)
+          .map((e) => KegiatanPloting.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _plotingItems = (plotingRaw as List<dynamic>)
+          .map((e) => PlotingItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+
+      _jalurEvakuasi = (jalurRaw as List<dynamic>)
+          .map((e) => JalurEvakuasi.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
 
       _lastRefreshedAt = DateTime.now();
@@ -150,6 +210,98 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
               _tmaList.removeWhere((x) => x.id == oldId);
             }
             _lastRefreshedAt = DateTime.now();
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'titik_rujukan',
+          callback: (payload) {
+            const allowedCats = {
+              'rs_pemerintah',
+              'rs_swasta',
+              'puskesmas',
+              'pustu',
+            };
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _titikRujukan.removeWhere((x) => x.id == oldId);
+            } else {
+              final item = TitikRujukan.fromJson(payload.newRecord);
+              if (!item.isValidCoord || !allowedCats.contains(item.kategori)) {
+                _titikRujukan.removeWhere((x) => x.id == item.id);
+              } else {
+                final idx = _titikRujukan.indexWhere((x) => x.id == item.id);
+                if (idx != -1) {
+                  _titikRujukan[idx] = item;
+                } else {
+                  _titikRujukan.add(item);
+                  _titikRujukan.sort((a, b) => a.nama.compareTo(b.nama));
+                }
+              }
+            }
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'kegiatan_ploting',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _kegiatanList.removeWhere((x) => x.id == oldId);
+            } else {
+              final item = KegiatanPloting.fromJson(payload.newRecord);
+              final idx = _kegiatanList.indexWhere((x) => x.id == item.id);
+              if (idx != -1) {
+                _kegiatanList[idx] = item;
+              } else {
+                _kegiatanList.insert(0, item);
+              }
+            }
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'ploting_items',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _plotingItems.removeWhere((x) => x.id == oldId);
+            } else {
+              final item = PlotingItem.fromJson(payload.newRecord);
+              final idx = _plotingItems.indexWhere((x) => x.id == item.id);
+              if (idx != -1) {
+                _plotingItems[idx] = item;
+              } else {
+                _plotingItems.add(item);
+              }
+            }
+            if (mounted) setState(() {});
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'jalur_evakuasi',
+          callback: (payload) {
+            if (payload.eventType == PostgresChangeEvent.delete) {
+              final oldId = payload.oldRecord['id'];
+              _jalurEvakuasi.removeWhere((x) => x.id == oldId);
+            } else {
+              final item = JalurEvakuasi.fromJson(payload.newRecord);
+              final idx = _jalurEvakuasi.indexWhere((x) => x.id == item.id);
+              if (idx != -1) {
+                _jalurEvakuasi[idx] = item;
+              } else {
+                _jalurEvakuasi.add(item);
+                _jalurEvakuasi.sort((a, b) => a.urutan.compareTo(b.urutan));
+              }
+            }
             if (mounted) setState(() {});
           },
         )
@@ -471,6 +623,9 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           AdminLiveMapScreen(
             onlineOfficers: onlineOfficers,
             radarZones: _radarZones,
+            titikRujukan: _titikRujukan,
+            plotingItems: _activePlotingItems,
+            jalurEvakuasiList: _activeJalurEvakuasi,
             focusTarget: _focusTarget,
             onSaveRadarGroup: _saveRadarGroup,
             onDeleteRadarZone: _deleteRadarZone,
