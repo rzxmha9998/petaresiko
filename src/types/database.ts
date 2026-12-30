@@ -184,3 +184,28 @@ export interface JalurPipaGas {
   created_at: string;
   updated_at: string;
 }
+
+export type CctvStreamType = "hls" | "iframe" | "mjpeg";
+
+export type CctvSlotKey =
+  | "c08-01"
+  | "c08-02"
+  | "c01-01"
+  | "c01-02"
+  | "c02-01"
+  | "c02-02"
+  | "c09-01"
+  | "c09-02";
+
+export interface CctvBundaranHiRow {
+  id: string;
+  slot_key: CctvSlotKey;
+  nama: string;
+  kode_kamera: "CCTV-01" | "CCTV-02";
+  urutan: number;
+  stream_url?: string | null;
+  stream_type: CctvStreamType;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
