@@ -197,6 +197,9 @@ export default function AdminLiveMapView() {
   const [showGasPipelineLayer, setShowGasPipelineLayer] = useState(false);
   const [evacuationCardMode, setEvacuationCardMode] = useState(false);
   const [cctvPanelOpen, setCctvPanelOpen] = useState(false);
+  const [cctvPanelMounted, setCctvPanelMounted] = useState(false);
+  const [cctvPanelWidthPct, setCctvPanelWidthPct] = useState(40);
+  const [isResizingCctvSplit, setIsResizingCctvSplit] = useState(false);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -385,6 +388,41 @@ export default function AdminLiveMapView() {
       setCctvPanelOpen(false);
     }
   }, [isBundaranHiActive]);
+
+  useEffect(() => {
+    if (showBundaranHiCctvSplit) {
+      setCctvPanelMounted(true);
+      return;
+    }
+    if (!cctvPanelMounted) return;
+    const timer = setTimeout(() => {
+      setCctvPanelMounted(false);
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [showBundaranHiCctvSplit, cctvPanelMounted]);
+
+  useEffect(() => {
+    if (!isResizingCctvSplit) return;
+    const handlePointerMove = (e: PointerEvent) => {
+      const rootEl = exportRootRef.current;
+      if (!rootEl) return;
+      const rect = rootEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const nextPct = ((rect.right - e.clientX) / rect.width) * 100;
+      setCctvPanelWidthPct(Math.max(32, Math.min(55, nextPct)));
+    };
+    const handlePointerUp = () => {
+      setIsResizingCctvSplit(false);
+    };
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
+    };
+  }, [isResizingCctvSplit]);
 
   const activePlotingItems = useMemo(
     () =>
@@ -1582,15 +1620,15 @@ export default function AdminLiveMapView() {
   return (
     <div
       ref={exportRootRef}
-      className="relative flex h-full w-full flex-col overflow-hidden bg-[#090b0f]"
+      className="relative flex h-full w-full flex-col overflow-hidden bg-[#090b0f] lg:flex-row"
     >
-      {/* Top Map Pane (100% when CCTV closed, 56-58% when Split-View CCTV Bundaran HI open) */}
+      {/* Left Map Pane (full-height on desktop; smoothly adapts to right CCTV panel) */}
       <div
-        className={
-          showBundaranHiCctvSplit
-            ? "relative h-[56%] w-full min-h-0 shrink-0 overflow-hidden md:h-[58%]"
-            : "relative min-h-0 w-full flex-1 overflow-hidden"
-        }
+        className={`relative h-full min-h-0 w-full min-w-0 flex-1 overflow-hidden ${
+          isResizingCctvSplit
+            ? ""
+            : "transition-[width,flex-basis] duration-[460ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+        }`}
       >
       {/* Full-Screen Map */}
       <AdminRiskMap
@@ -4202,10 +4240,63 @@ export default function AdminLiveMapView() {
       )}
       </div>
 
-      {/* Bottom Split Panel: CCTV Bundaran HI (hanya render & load saat dibuka) */}
-      {showBundaranHiCctvSplit && (
-        <div className="h-[44%] w-full min-h-0 shrink-0 md:h-[42%]">
-          <BundaranHiCctvPanel onClose={() => setCctvPanelOpen(false)} />
+      {/* Desktop Drag Handle Divider (Left Map <-> Right CCTV Panel) */}
+      {cctvPanelMounted && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Geser lebar peta dan panel CCTV"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setIsResizingCctvSplit(true);
+          }}
+          title="Geser untuk mengatur lebar Peta vs CCTV"
+          className={`no-print no-export hidden shrink-0 cursor-col-resize items-center justify-center border-l border-slate-200/80 bg-white/75 backdrop-blur-md transition-[width,opacity,background-color] duration-300 hover:bg-sky-100/90 lg:flex ${
+            showBundaranHiCctvSplit
+              ? "w-2 opacity-100"
+              : "pointer-events-none w-0 overflow-hidden opacity-0"
+          }`}
+        >
+          <span className="h-10 w-1 rounded-full bg-slate-400/75" />
+        </div>
+      )}
+
+      {/* Mobile Backdrop (< 1024px) */}
+      {cctvPanelMounted && (
+        <div
+          aria-hidden="true"
+          onClick={() => setCctvPanelOpen(false)}
+          className={`fixed inset-0 z-[460] bg-slate-950/35 backdrop-blur-[2px] transition-opacity duration-300 lg:hidden ${
+            showBundaranHiCctvSplit
+              ? "opacity-100"
+              : "pointer-events-none opacity-0"
+          }`}
+        />
+      )}
+
+      {/* Right Split Panel (>= 1024px) / Mobile Slide-Over Sheet (< 1024px) */}
+      {cctvPanelMounted && (
+        <div
+          data-state={showBundaranHiCctvSplit ? "open" : "closed"}
+          style={
+            {
+              "--cctv-w": `${cctvPanelWidthPct}%`,
+            } as Record<string, string>
+          }
+          className={`cctv-split-motion fixed inset-x-0 bottom-0 top-14 z-[465] overflow-hidden rounded-t-2xl shadow-2xl lg:static lg:inset-auto lg:top-auto lg:z-[425] lg:h-full lg:shrink-0 lg:rounded-none ${
+            isResizingCctvSplit ? "!transition-none" : ""
+          } ${
+            showBundaranHiCctvSplit
+              ? "lg:w-[clamp(420px,var(--cctv-w),58%)]"
+              : "lg:w-0 lg:min-w-0"
+          }`}
+        >
+          <div className="h-full w-full lg:min-w-[420px]">
+            <BundaranHiCctvPanel
+              isActive={showBundaranHiCctvSplit}
+              onClose={() => setCctvPanelOpen(false)}
+            />
+          </div>
         </div>
       )}
 

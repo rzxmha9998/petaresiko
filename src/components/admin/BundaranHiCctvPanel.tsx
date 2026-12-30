@@ -44,6 +44,7 @@ interface CctvStreamPlayerProps {
   paused?: boolean;
   lazyLoad?: boolean;
   staggerIndex?: number;
+  scrollRoot?: HTMLElement | null;
   onOpenConfig?: () => void;
   className?: string;
 }
@@ -54,6 +55,7 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
   paused = false,
   lazyLoad = true,
   staggerIndex = 0,
+  scrollRoot = null,
   onOpenConfig,
   className = "",
 }: CctvStreamPlayerProps) {
@@ -89,11 +91,14 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
         const visible = entries.some((e) => e.isIntersecting);
         setInViewport(visible);
       },
-      { rootMargin: "220px 0px" }
+      {
+        root: scrollRoot ?? null,
+        rootMargin: "240px 0px",
+      }
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [lazyLoad]);
+  }, [lazyLoad, scrollRoot]);
 
   useEffect(() => {
     setEmbedFallbackUrl(null);
@@ -152,7 +157,6 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
       return cleanupMedia;
     }
 
-    // Bangun daftar rute failover untuk HLS: Direct -> Relay PantauCCTV -> Server Proxy
     const candidateRoutes: string[] = [activeUrl];
     const relayUrl = getBalitowerRelayFallbackUrl(activeUrl);
     if (relayUrl && !candidateRoutes.includes(relayUrl)) {
@@ -376,10 +380,10 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     return (
       <div
         ref={containerRef}
-        className={`flex flex-col items-center justify-center gap-2 bg-slate-900/95 px-3 text-center ${className}`}
+        className={`flex flex-col items-center justify-center gap-2 bg-slate-900 px-3 text-center ${className}`}
       >
-        <VideoOff className="h-5 w-5 text-slate-500" />
-        <p className="max-w-[230px] text-[10.5px] font-medium leading-snug text-slate-400">
+        <VideoOff className="h-5 w-5 text-slate-400" />
+        <p className="max-w-[230px] text-[10.5px] font-medium leading-snug text-slate-300">
           Link stream belum diisi — klik{" "}
           {onOpenConfig ? (
             <button
@@ -401,11 +405,11 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     return (
       <div
         ref={containerRef}
-        className={`flex flex-col items-center justify-center gap-1.5 bg-slate-950 text-center ${className}`}
+        className={`flex flex-col items-center justify-center gap-1.5 bg-slate-900 text-center ${className}`}
       >
         <Maximize2 className="h-4 w-4 text-sky-400" />
-        <span className="text-[10px] font-medium text-slate-400">
-          Ditampilkan dalam mode layar penuh
+        <span className="text-[10px] font-medium text-slate-300">
+          Stream dijeda
         </span>
       </div>
     );
@@ -415,10 +419,10 @@ const CctvStreamPlayer = memo(function CctvStreamPlayer({
     return (
       <div
         ref={containerRef}
-        className={`flex flex-col items-center justify-center gap-1 bg-slate-950 text-center ${className}`}
+        className={`flex flex-col items-center justify-center gap-1 bg-slate-900/95 text-center ${className}`}
       >
-        <Camera className="h-4 w-4 text-slate-600" />
-        <span className="text-[10px] text-slate-500">
+        <Camera className="h-4 w-4 text-slate-500" />
+        <span className="text-[10px] text-slate-400">
           Siaga (scroll untuk memutar)
         </span>
       </div>
@@ -518,10 +522,18 @@ interface SlotDraft {
 
 export interface BundaranHiCctvPanelProps {
   onClose: () => void;
+  isActive?: boolean;
 }
 
-function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
+function BundaranHiCctvPanelInner({
+  onClose,
+  isActive = true,
+}: BundaranHiCctvPanelProps) {
   const supabase = useMemo(() => createClient(), []);
+  const panelRootRef = useRef<HTMLElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollRootEl, setScrollRootEl] = useState<HTMLDivElement | null>(null);
+
   const [cameras, setCameras] = useState<CctvBundaranHiRow[]>(() =>
     createDefaultBundaranHiRows()
   );
@@ -532,11 +544,10 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
   const [fullscreenSlotKey, setFullscreenSlotKey] =
     useState<CctvSlotKey | null>(null);
 
-  // Filter koridor & pencarian cepat
   const [zoneFilter, setZoneFilter] = useState<"all" | BundaranHiZone>("all");
   const [searchTerm, setSearchTerm] = useState("");
+  const [isScrolled, setIsScrolled] = useState(false);
 
-  // Modal "Atur Link Stream" state
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [drafts, setDrafts] = useState<SlotDraft[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
@@ -592,6 +603,59 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
       void supabase.removeChannel(channel);
     };
   }, [loadCameras, supabase]);
+
+  // GPU Scroll Parallax (disabled automatically on < 768px or prefers-reduced-motion)
+  useEffect(() => {
+    const scroller = scrollContainerRef.current;
+    const panelRoot = panelRootRef.current;
+    if (!scroller || !panelRoot) return;
+
+    let rafId: number | null = null;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastScrollTop = scroller.scrollTop;
+
+    const handleScroll = () => {
+      const top = scroller.scrollTop;
+      setIsScrolled(top > 8);
+
+      const desktopMq = window.matchMedia("(min-width: 768px)");
+      const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      if (!desktopMq.matches || reducedMq.matches) {
+        panelRoot.style.setProperty("--cctv-scroll-y", "0px");
+        panelRoot.style.setProperty("--cctv-scroll-delta", "0px");
+        lastScrollTop = top;
+        return;
+      }
+
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        const delta = Math.max(-48, Math.min(48, top - lastScrollTop));
+        lastScrollTop = top;
+        panelRoot.style.setProperty("--cctv-scroll-y", `${top}px`);
+        panelRoot.style.setProperty("--cctv-scroll-delta", `${delta}px`);
+      });
+
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        panelRoot.style.setProperty("--cctv-scroll-delta", "0px");
+      }, 120);
+    };
+
+    scroller.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", handleScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isActive) {
+      setFullscreenSlotKey(null);
+      setConfigModalOpen(false);
+    }
+  }, [isActive]);
 
   useEffect(() => {
     if (!fullscreenSlotKey && !configModalOpen) return;
@@ -752,175 +816,198 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
 
   return (
     <section
+      ref={panelRootRef}
       aria-label="Panel CCTV Bundaran HI"
-      className="no-print no-export flex h-full w-full flex-col overflow-hidden border-t border-slate-800 bg-slate-950 text-slate-100"
+      className="no-print no-export cctv-glass-panel flex h-full w-full flex-col overflow-hidden border-t border-slate-200/80 text-slate-900 lg:border-l lg:border-t-0"
     >
-      {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-900/95 px-3 py-2 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
-            <Camera className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="truncate text-xs font-bold tracking-tight text-white sm:text-sm">
-                CCTV Bundaran HI &amp; Sekitar
-              </h2>
-              <span className="rounded-md border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-300">
-                {configuredCount}/{cameras.length} Kamera
-              </span>
-              {(loading || syncingPantau) && (
-                <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
-                  <RefreshCw className="h-3 w-3 animate-spin" />
-                  {syncingPantau ? "Sync PantauCCTV..." : "Memuat..."}
+      {/* Mobile Drag Indicator Pill */}
+      <div className="flex justify-center pt-2 lg:hidden">
+        <span className="h-1 w-10 rounded-full bg-slate-300" />
+      </div>
+
+      {/* Header Bar (Clean White Glass + Subtle Scroll Parallax) */}
+      <div
+        className={`cctv-parallax-header relative z-10 flex flex-col gap-2 border-b border-slate-200/85 bg-white/80 px-3.5 py-2.5 backdrop-blur-md sm:px-4 ${
+          isScrolled ? "shadow-md shadow-slate-900/5" : ""
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-sky-200 bg-sky-50 text-sky-600 shadow-xs">
+              <Camera className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h2 className="truncate text-xs font-extrabold tracking-tight text-slate-900 sm:text-sm">
+                  CCTV Bundaran HI
+                </h2>
+                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-emerald-700">
+                  {configuredCount}/{cameras.length} Live
                 </span>
-              )}
+                {(loading || syncingPantau) && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                    <RefreshCw className="h-3 w-3 animate-spin text-sky-500" />
+                    {syncingPantau ? "Sync..." : "Memuat..."}
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[10px] font-medium text-slate-500">
+                PantauCCTV Koridor HI • Thamrin • Imam Bonjol • Kebon Kacang
+              </p>
             </div>
-            <p className="truncate text-[10px] text-slate-400">
-              Koridor Bundaran HI, Thamrin, Imam Bonjol, UOB, Sarinah, Kebon
-              Kacang &amp; Dukuh Atas (Auto Failover + Lazy Viewport)
-            </p>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleSyncPantauCctv()}
-            disabled={syncingPantau}
-            title="Sinkronkan ulang daftar kamera terbaru sekitar Bundaran HI dari pantaucctv.com/?city=jakarta"
-            className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
-          >
-            <CloudDownload
-              className={`h-3.5 w-3.5 ${syncingPantau ? "animate-pulse" : ""}`}
-            />
-            <span className="hidden md:inline">Sync PantauCCTV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openConfigModal}
-            className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>Atur Link Stream</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              void loadCameras();
-              setReloadTokens((prev) => {
-                const next: Record<string, number> = { ...prev };
-                for (const c of cameras) {
-                  next[c.slot_key] = (next[c.slot_key] ?? 0) + 1;
-                }
-                return next;
-              });
-            }}
-            disabled={loading}
-            className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-600 hover:bg-slate-800 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
-            />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          <a
-            href={PANTAU_CCTV_JAKARTA_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-sky-500/40 hover:text-sky-200"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">PantauCCTV</span>
-          </a>
 
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-500/25"
+            className="btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-100"
           >
             <X className="h-3.5 w-3.5" />
-            <span>Tutup CCTV</span>
+            <span>Tutup</span>
           </button>
         </div>
-      </div>
 
-      {/* Subbar Filter Zona & Cari Kamera */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/90 px-3 py-1.5 sm:px-4">
-        <div className="thin-scroll flex items-center gap-1.5 overflow-x-auto">
-          {[
-            { id: "all" as const, label: `Semua (${cameras.length})` },
-            { id: "ring1" as const, label: "Ring 1 HI & Imam Bonjol" },
-            { id: "thamrin" as const, label: "Thamrin • UOB • Sarinah • Dukuh Atas" },
-            { id: "sekitar" as const, label: "Kebon Kacang • Johar • Wahid Hasyim" },
-          ].map((tab) => {
-            const active = zoneFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setZoneFilter(tab.id)}
-                className={`shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
-                  active
-                    ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/45"
-                    : "bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+        {/* Action Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => void handleSyncPantauCctv()}
+              disabled={syncingPantau}
+              title="Sinkronkan ulang daftar kamera terbaru sekitar Bundaran HI dari pantaucctv.com/?city=jakarta"
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/90 px-2.5 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <CloudDownload
+                className={`h-3.5 w-3.5 ${syncingPantau ? "animate-pulse" : ""}`}
+              />
+              <span>Sync PantauCCTV</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openConfigModal}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/90 px-2.5 py-1 text-[11px] font-bold text-sky-700 hover:bg-sky-100"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              <span>Atur Link</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void loadCameras();
+                setReloadTokens((prev) => {
+                  const next: Record<string, number> = { ...prev };
+                  for (const c of cameras) {
+                    next[c.slot_key] = (next[c.slot_key] ?? 0) + 1;
+                  }
+                  return next;
+                });
+              }}
+              disabled={loading}
+              className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+              />
+              <span>Refresh</span>
+            </button>
+
+            <a
+              href={PANTAU_CCTV_JAKARTA_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-tactile inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:border-sky-300 hover:text-sky-700"
+            >
+              <ExternalLink className="h-3 w-3" />
+              <span>Portal</span>
+            </a>
+          </div>
         </div>
 
-        <div className="relative w-full sm:w-52">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-slate-500" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Cari jalan / titik CCTV..."
-            className="w-full rounded-md border border-slate-800 bg-slate-900 py-1 pl-7 pr-2.5 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-          />
+        {/* Filter Zona & Pencarian */}
+        <div className="flex flex-col gap-1.5 pt-0.5">
+          <div className="thin-scroll flex items-center gap-1 overflow-x-auto pb-0.5">
+            {[
+              { id: "all" as const, label: `Semua (${cameras.length})` },
+              { id: "ring1" as const, label: "Ring 1 HI" },
+              { id: "thamrin" as const, label: "Thamrin • UOB • Sarinah" },
+              { id: "sekitar" as const, label: "Kebon Kacang • Johar" },
+            ].map((tab) => {
+              const active = zoneFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setZoneFilter(tab.id)}
+                  className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1 text-[10.5px] font-semibold transition-colors ${
+                    active
+                      ? "bg-slate-900 text-white shadow-xs"
+                      : "border border-slate-200 bg-white/80 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative w-full">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Cari jalan atau titik CCTV Bundaran HI..."
+              className="w-full rounded-xl border border-slate-200 bg-white/90 py-1.5 pl-8 pr-3 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-sky-400 focus:outline-none"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Supabase error banner (only shown if Supabase/sync query itself failed) */}
+      {/* Supabase error banner */}
       {dbError && (
-        <div className="flex items-center gap-2 border-b border-rose-500/25 bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-200 sm:px-4">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+        <div className="flex items-center gap-2 border-b border-rose-200 bg-rose-50 px-3.5 py-1.5 text-[11px] text-rose-700">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
           <span>{dbError}</span>
         </div>
       )}
 
-      {/* Camera Grid (4-col Desktop, 2-col Tablet, 1-col Mobile) */}
-      <div className="thin-scroll min-h-0 flex-1 overflow-y-auto p-2.5 sm:p-3">
+      {/* 2-Column Scrollable Grid with GPU Scroll Parallax */}
+      <div
+        ref={(node) => {
+          scrollContainerRef.current = node;
+          setScrollRootEl(node);
+        }}
+        className="thin-scroll min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-3.5"
+      >
         {filteredCameras.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-400">
+          <div className="flex h-full items-center justify-center text-xs font-medium text-slate-500">
             Tidak ada kamera yang cocok dengan filter pencarian.
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {filteredCameras.map((cam, idx) => {
               const isCctv01 = cam.kode_kamera === "CCTV-01";
               const hasStream = Boolean(sanitizeDirectStreamUrl(cam.stream_url));
               const isStreamingInFullscreen = fullscreenSlotKey === cam.slot_key;
               const shortLabel = getShortLabelForSlot(cam.slot_key, cam.nama);
+              const colClass =
+                idx % 2 === 0 ? "cctv-card-col-a" : "cctv-card-col-b";
 
               return (
-                <div
+                <article
                   key={cam.slot_key}
-                  className="flex flex-col overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-md transition-colors hover:border-slate-700"
+                  className={`cctv-card-parallax cctv-card-view-reveal ${colClass} flex flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white/95 shadow-xs`}
                 >
-                  <div className="relative aspect-video w-full bg-black">
+                  <div className="relative aspect-video w-full overflow-hidden bg-slate-950">
                     <CctvStreamPlayer
                       camera={cam}
                       reloadToken={reloadTokens[cam.slot_key] ?? 0}
-                      paused={isStreamingInFullscreen}
+                      paused={!isActive || isStreamingInFullscreen}
                       lazyLoad
                       staggerIndex={idx}
+                      scrollRoot={scrollRootEl}
                       onOpenConfig={openConfigModal}
                       className="h-full w-full"
                     />
@@ -928,28 +1015,28 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                     {/* Top overlay badges */}
                     <div className="pointer-events-none absolute left-2 right-2 top-2 flex items-center justify-between gap-1.5">
                       <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold shadow ${
+                        className={`rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold shadow-sm ${
                           isCctv01
-                            ? "bg-sky-500/90 text-slate-950"
-                            : "bg-amber-400/90 text-slate-950"
+                            ? "bg-sky-500 text-white"
+                            : "bg-amber-400 text-slate-950"
                         }`}
                       >
                         {cam.kode_kamera}
                       </span>
 
                       <span
-                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide ${
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide backdrop-blur-xs ${
                           hasStream
-                            ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                            : "bg-slate-900/80 text-slate-400 ring-1 ring-white/10"
+                            ? "bg-slate-950/65 text-emerald-300 ring-1 ring-emerald-400/40"
+                            : "bg-slate-950/70 text-slate-300 ring-1 ring-white/15"
                         }`}
                       >
                         <span
                           className={`h-1.5 w-1.5 rounded-full ${
-                            hasStream ? "bg-emerald-400" : "bg-slate-500"
+                            hasStream ? "bg-emerald-400" : "bg-slate-400"
                           }`}
                         />
-                        {hasStream ? cam.stream_type.toUpperCase() : "Kosong"}
+                        {hasStream ? "Live" : "Kosong"}
                       </span>
                     </div>
                   </div>
@@ -958,12 +1045,12 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                   <div className="flex items-center justify-between gap-2 px-2.5 py-2">
                     <div className="min-w-0 flex-1">
                       <p
-                        className="truncate text-[10.5px] font-bold text-slate-100"
+                        className="truncate text-[11px] font-bold text-slate-900"
                         title={`${cam.nama} — ${cam.kode_kamera}`}
                       >
                         {cam.nama}
                       </p>
-                      <p className="truncate text-[9.5px] text-slate-400">
+                      <p className="truncate text-[9.5px] font-medium text-slate-500">
                         {shortLabel} • {cam.kode_kamera}
                       </p>
                     </div>
@@ -973,7 +1060,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                         type="button"
                         onClick={() => bumpCameraReload(cam.slot_key)}
                         title="Refresh stream kamera ini"
-                        className="btn-tactile inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:border-slate-600 hover:text-white"
+                        className="btn-tactile inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
                       >
                         <RefreshCw className="h-3 w-3" />
                       </button>
@@ -981,14 +1068,14 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                         type="button"
                         onClick={() => setFullscreenSlotKey(cam.slot_key)}
                         title="Perbesar tampilan kamera"
-                        className="btn-tactile inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-sky-500/35 bg-sky-500/15 px-2 text-[10.5px] font-bold text-sky-300 hover:bg-sky-500/25"
+                        className="btn-tactile inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 text-[10px] font-bold text-sky-700 hover:bg-sky-100"
                       >
                         <Maximize2 className="h-3 w-3" />
                         <span>Perbesar</span>
                       </button>
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -1001,26 +1088,26 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
           role="dialog"
           aria-modal="true"
           aria-label={`Fullscreen ${fullscreenCamera.nama} ${fullscreenCamera.kode_kamera}`}
-          className="fixed inset-0 z-[950] flex items-center justify-center bg-slate-950/92 p-3 backdrop-blur-sm sm:p-6"
+          className="fixed inset-0 z-[950] flex items-center justify-center bg-slate-950/90 p-3 backdrop-blur-md sm:p-6"
           onClick={() => setFullscreenSlotKey(null)}
         >
           <div
-            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200/20 bg-slate-900 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-white/95 px-4 py-3 text-slate-900">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span
                     className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-bold ${
                       fullscreenCamera.kode_kamera === "CCTV-01"
-                        ? "bg-sky-500 text-slate-950"
+                        ? "bg-sky-500 text-white"
                         : "bg-amber-400 text-slate-950"
                     }`}
                   >
                     {fullscreenCamera.kode_kamera}
                   </span>
-                  <h3 className="truncate text-sm font-bold text-white sm:text-base">
+                  <h3 className="truncate text-sm font-extrabold text-slate-900 sm:text-base">
                     {fullscreenCamera.nama}
                   </h3>
                 </div>
@@ -1030,7 +1117,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                 <button
                   type="button"
                   onClick={() => bumpCameraReload(fullscreenCamera.slot_key)}
-                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-slate-700"
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Refresh Stream</span>
@@ -1041,7 +1128,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                     setFullscreenSlotKey(null);
                     openConfigModal();
                   }}
-                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-sky-700 hover:bg-sky-100"
                 >
                   <Settings2 className="h-3.5 w-3.5" />
                   <span>Atur Link</span>
@@ -1049,7 +1136,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                 <button
                   type="button"
                   onClick={() => setFullscreenSlotKey(null)}
-                  className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100"
                 >
                   <X className="h-4 w-4" />
                   <span>Tutup</span>
@@ -1061,6 +1148,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               <CctvStreamPlayer
                 camera={fullscreenCamera}
                 reloadToken={reloadTokens[fullscreenCamera.slot_key] ?? 0}
+                paused={!isActive}
                 lazyLoad={false}
                 onOpenConfig={() => {
                   setFullscreenSlotKey(null);
@@ -1073,35 +1161,35 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
         </div>
       )}
 
-      {/* Modal "Atur Link Stream" (Admin Edit Slot Supabase) */}
+      {/* Modal "Atur Link Stream" (Clean White Glass) */}
       {configModalOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Atur Link Stream CCTV Bundaran HI"
-          className="fixed inset-0 z-[960] flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-sm sm:p-6"
+          className="fixed inset-0 z-[960] flex items-center justify-center bg-slate-950/60 p-3 backdrop-blur-sm sm:p-6"
           onClick={() => setConfigModalOpen(false)}
         >
           <form
             onSubmit={handleSaveConfig}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 text-slate-900 shadow-2xl backdrop-blur-xl"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-800 px-4 py-3.5 sm:px-5">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3.5 sm:px-5">
               <div>
                 <div className="flex items-center gap-2">
-                  <Link2 className="h-4 w-4 text-sky-400" />
-                  <h3 className="text-sm font-bold text-white sm:text-base">
+                  <Link2 className="h-4 w-4 text-sky-600" />
+                  <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
                     Atur Link Stream — Kamera Bundaran HI ({drafts.length} Slot)
                   </h3>
                 </div>
-                <p className="mt-0.5 text-xs text-slate-400">
+                <p className="mt-0.5 text-xs text-slate-500">
                   Sumber utama terisi otomatis dari{" "}
                   <a
                     href={PANTAU_CCTV_JAKARTA_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-semibold text-sky-400 underline underline-offset-2"
+                    className="font-semibold text-sky-600 underline underline-offset-2"
                   >
                     pantaucctv.com/?city=jakarta
                   </a>{" "}
@@ -1112,34 +1200,34 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               <button
                 type="button"
                 onClick={() => setConfigModalOpen(false)}
-                className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 aria-label="Tutup pengaturan stream"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="thin-scroll flex-1 space-y-2.5 overflow-y-auto p-4 sm:p-5">
+            <div className="thin-scroll flex-1 space-y-2.5 overflow-y-auto bg-slate-50/70 p-4 sm:p-5">
               {drafts.map((slot, idx) => (
                 <div
                   key={slot.slot_key}
-                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"
+                  className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs"
                 >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
-                      <span className="font-mono text-[10px] font-bold text-slate-500">
+                      <span className="font-mono text-[10px] font-bold text-slate-400">
                         #{idx + 1}
                       </span>
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
                           slot.kode_kamera === "CCTV-01"
-                            ? "bg-sky-500/20 text-sky-300"
-                            : "bg-amber-500/20 text-amber-300"
+                            ? "bg-sky-50 text-sky-700 ring-1 ring-sky-200"
+                            : "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
                         }`}
                       >
                         {slot.kode_kamera}
                       </span>
-                      <span className="truncate text-xs font-bold text-slate-100">
+                      <span className="truncate text-xs font-bold text-slate-900">
                         {slot.nama}
                       </span>
                     </div>
@@ -1156,7 +1244,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                           )
                         );
                       }}
-                      className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-semibold text-slate-200 focus:border-sky-500 focus:outline-none"
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
                     >
                       <option value="hls">HLS (.m3u8)</option>
                       <option value="iframe">Iframe Embed</option>
@@ -1189,7 +1277,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                         );
                       }}
                       placeholder="https://.../index.m3u8 atau URL stream"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
                     />
                     {slot.stream_url && (
                       <button
@@ -1204,7 +1292,7 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                           )
                         }
                         title="Kosongkan link slot ini"
-                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                        className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -1214,21 +1302,21 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
               ))}
 
               {saveError && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                   {saveError}
                 </div>
               )}
 
               {saveSuccess && (
-                <div className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-200">
+                <div className="flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
                   <Check className="h-4 w-4" />
                   <span>Link stream berhasil disimpan ke Supabase!</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/60 px-4 py-3 sm:px-5">
-              <span className="text-[11px] text-slate-400">
+            <div className="flex items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-5">
+              <span className="text-[11px] text-slate-500">
                 Perubahan tersimpan di Supabase &amp; langsung menyinkronkan
                 pemutaran di browser.
               </span>
@@ -1236,14 +1324,14 @@ function BundaranHiCctvPanelInner({ onClose }: BundaranHiCctvPanelProps) {
                 <button
                   type="button"
                   onClick={() => setConfigModalOpen(false)}
-                  className="btn-tactile cursor-pointer rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                  className="btn-tactile cursor-pointer rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={savingConfig}
-                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-sky-400 disabled:opacity-50"
+                  className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
                 >
                   {savingConfig ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />

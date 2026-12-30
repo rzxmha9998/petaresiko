@@ -553,6 +553,7 @@ function AdminRiskMap({
               if (mapRef.current) {
                 mapRef.current.resize();
                 projectEvacuationArrows();
+                syncPlotingMarkerZoomScales();
               }
             });
           })
