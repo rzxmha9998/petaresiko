@@ -830,21 +830,38 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Row(
+                          children: [
+                            const Text(
+                              'SiagaGIS',
+                              style: TextStyle(
+                                color: Color(0xFF38BDF8),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _myProfile?.namaLengkap ?? 'Petugas PK3D',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         Text(
-                          _myProfile?.namaLengkap ?? 'Petugas PK3D',
+                          'Sistem Informasi Geografis Siaga Risiko • Unit ${_myProfile?.unitTim ?? "TRC"}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          'Unit ${_myProfile?.unitTim ?? "TRC"}',
-                          style: const TextStyle(
                             color: Color(0xFF94A3B8),
-                            fontSize: 11,
+                            fontSize: 10.5,
                           ),
                         ),
                       ],

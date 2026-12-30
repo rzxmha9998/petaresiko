@@ -47,7 +47,7 @@ const PetugasMiniMap = dynamic(() => import("@/components/maps/PetugasMiniMap"),
   ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-[#090b0f] text-xs text-zinc-400">
-      Memuat Peta Live PK3D DKI Jakarta...
+      Memuat Peta Live SiagaGIS DKI Jakarta...
     </div>
   ),
 });
@@ -373,7 +373,7 @@ export default function PetugasTrackerClient({
       try {
         const watcherId = await BackgroundGeolocation.addWatcher(
           {
-            backgroundTitle: "Peta Risiko PK3D — Pelacakan Aktif",
+            backgroundTitle: "SiagaGIS — Pelacakan Aktif",
             backgroundMessage: "Mengirim lokasi petugas ke pusat komando",
             requestPermissions: true,
             stale: false,

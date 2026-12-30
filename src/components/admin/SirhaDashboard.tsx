@@ -200,8 +200,11 @@ export default function SirhaDashboard({ children }: { children: ReactNode }) {
             </div>
             <div className="hidden lg:block">
               <h1 className="text-sm font-bold tracking-tight text-zinc-100">
-                {pageTitle}
+                SiagaGIS • {pageTitle}
               </h1>
+              <p className="text-[10.5px] leading-tight text-zinc-400">
+                Sistem Informasi Geografis Siaga Risiko
+              </p>
             </div>
             <span
               className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${

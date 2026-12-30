@@ -11,16 +11,16 @@ Future<void> main() async {
     publishableKey: SupabaseConfig.anonKey,
   );
 
-  runApp(const PetaRisikoPk3dApp());
+  runApp(const SiagaGisApp());
 }
 
-class PetaRisikoPk3dApp extends StatelessWidget {
-  const PetaRisikoPk3dApp({super.key});
+class SiagaGisApp extends StatelessWidget {
+  const SiagaGisApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Peta Risiko PK3D',
+      title: 'SiagaGIS',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: const Color(0xFF090B0F),

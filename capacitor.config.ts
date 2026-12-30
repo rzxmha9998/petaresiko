@@ -2,7 +2,7 @@ import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
   appId: "id.go.jakarta.pk3d.petaresiko",
-  appName: "Peta Risiko PK3D",
+  appName: "SiagaGIS",
   webDir: "capacitor-www",
   server: {
     url: "https://jakarta-officer-tracker.vercel.app",

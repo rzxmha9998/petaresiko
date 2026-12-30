@@ -389,15 +389,33 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
             Image.asset('assets/logo-pk3d.png', height: 24),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                _tabIndex == 0 ? 'Dashboard Admin' : 'Peta Live Admin',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _tabIndex == 0
+                        ? 'SiagaGIS — Dashboard'
+                        : 'SiagaGIS — Peta Live',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const Text(
+                    'Sistem Informasi Geografis Siaga Risiko',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

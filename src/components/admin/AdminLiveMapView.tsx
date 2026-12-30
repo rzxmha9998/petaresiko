@@ -69,7 +69,7 @@ const AdminRiskMap = dynamic(() => import("@/components/maps/AdminRiskMap"), {
   ssr: false,
   loading: () => (
     <div className="flex h-full w-full items-center justify-center bg-[#090b0f] text-sm text-zinc-400">
-      Memuat Peta Live 3D PK3D DKI Jakarta...
+      Memuat Peta Live 3D SiagaGIS DKI Jakarta...
     </div>
   ),
 });

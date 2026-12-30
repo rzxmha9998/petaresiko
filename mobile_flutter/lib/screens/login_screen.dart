@@ -262,20 +262,31 @@ class _LoginScreenState extends State<LoginScreen>
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            'Peta Risiko PK3D',
+                            'SiagaGIS',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
                               color: Colors.white,
                             ),
                           ),
                           const SizedBox(height: 4),
                           const Text(
-                            'Masuk dengan akun Petugas Lapangan PK3D DKI Jakarta',
+                            'Sistem Informasi Geografis Siaga Risiko',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF38BDF8),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Masuk dengan akun Admin atau Petugas PK3D DKI Jakarta',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11.5,
                               color: Color(0xFF94A3B8),
                             ),
                           ),

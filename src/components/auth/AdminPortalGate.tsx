@@ -69,8 +69,8 @@ export default function AdminPortalGate({
               </div>
               <div className="mt-1 text-xs text-zinc-400">
                 {enteringRole === "admin"
-                  ? "Membuka Dashboard Operasional Peta Risiko..."
-                  : "Mengaktifkan Pelacakan GPS Petugas..."}
+                  ? "Membuka Dashboard Operasional SiagaGIS..."
+                  : "Mengaktifkan Pelacakan GPS Petugas SiagaGIS..."}
               </div>
             </div>
           </div>

@@ -14,26 +14,33 @@ export default function BrandLogo({ size = "md" }: BrandLogoProps) {
 
   const titleClass =
     size === "lg"
-      ? "text-base"
+      ? "text-lg"
       : size === "sm"
-        ? "text-xs"
-        : "text-sm";
+        ? "text-sm"
+        : "text-base";
+
+  const subClass =
+    size === "lg"
+      ? "text-[11px]"
+      : size === "sm"
+        ? "max-w-[125px] text-[9px] leading-[1.15] sm:max-w-[165px]"
+        : "text-[10.5px] leading-snug";
 
   return (
-    <div className="flex shrink-0 items-center gap-3">
+    <div className="flex shrink-0 items-center gap-2.5">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/images/pk3d-logo.png"
-        alt="Logo PK3D Provinsi DKI Jakarta"
+        alt="Logo SiagaGIS PK3D DKI Jakarta"
         className={`${imgClass} object-contain drop-shadow-[0_2px_8px_rgba(56,189,248,0.22)]`}
       />
       <div className="hidden h-7 w-px bg-zinc-800 sm:block" />
-      <div className="leading-tight">
-        <div className={`${titleClass} font-bold tracking-tight text-white`}>
-          Peta <span className="text-sky-400">Resiko</span>
+      <div className="min-w-0 leading-tight">
+        <div className={`${titleClass} font-extrabold tracking-tight text-white`}>
+          Siaga<span className="text-sky-400">GIS</span>
         </div>
-        <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-          PK3D • DKI Jakarta
+        <div className={`${subClass} font-medium text-zinc-400`}>
+          Sistem Informasi Geografis Siaga Risiko
         </div>
       </div>
     </div>

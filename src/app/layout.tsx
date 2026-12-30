@@ -2,14 +2,22 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Peta Resiko • PK3D Provinsi DKI Jakarta",
+  title: "SiagaGIS — Sistem Informasi Geografis Siaga Risiko",
   description:
-    "Sistem Peta Resiko Banjir DKI Jakarta (IRBI 2025 & InaRISK), Tracking Team TRC & Ambulans Real-Time, dan Pemantauan TMA Banjir.",
+    "SiagaGIS — Sistem Informasi Geografis Siaga Risiko DKI Jakarta, Tracking Unit TRC & Ambulans Real-Time, Ploting Kegiatan, dan Pemantauan TMA Banjir.",
   manifest: "/manifest.json",
+  openGraph: {
+    title: "SiagaGIS — Sistem Informasi Geografis Siaga Risiko",
+    description:
+      "Sistem Informasi Geografis Siaga Risiko DKI Jakarta, Tracking Unit TRC & Ambulans Real-Time, Ploting Kegiatan, dan Pemantauan TMA Banjir.",
+    siteName: "SiagaGIS",
+    locale: "id_ID",
+    type: "website",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "Peta Resiko",
+    title: "SiagaGIS",
   },
 };
 

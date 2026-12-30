@@ -174,7 +174,7 @@ export default function AdminLoginForm({
       >
         <BrandLogo size="md" />
         <p className="mt-2.5 text-xs text-zinc-300">
-          Masuk dengan akun Admin atau Petugas Lapangan PK3D DKI Jakarta
+          Masuk ke Portal SiagaGIS dengan akun Admin atau Petugas PK3D DKI Jakarta
         </p>
       </div>
 

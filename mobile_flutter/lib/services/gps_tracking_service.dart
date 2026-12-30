@@ -205,9 +205,9 @@ class GpsTrackingService {
         intervalDuration: const Duration(seconds: 3),
         forceLocationManager: false,
         foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Peta Risiko PK3D — Pelacakan Aktif',
+          notificationTitle: 'SiagaGIS — Pelacakan Aktif',
           notificationText: 'Mengirim lokasi petugas ke pusat komando',
-          notificationChannelName: 'Pelacakan GPS PK3D',
+          notificationChannelName: 'Pelacakan GPS SiagaGIS',
           enableWakeLock: true,
           enableWifiLock: true,
           setOngoing: true,

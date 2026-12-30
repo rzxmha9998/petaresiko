@@ -1,7 +1,7 @@
 {
-  "name": "Peta Resiko PK3D DKI Jakarta",
-  "short_name": "Peta Resiko",
-  "description": "Sistem Peta Resiko Banjir & Tracking Unit TRC / Ambulans PK3D DKI Jakarta",
+  "name": "SiagaGIS — Sistem Informasi Geografis Siaga Risiko",
+  "short_name": "SiagaGIS",
+  "description": "Sistem Informasi Geografis Siaga Risiko DKI Jakarta, Tracking Unit TRC & Ambulans Real-Time, dan Pemantauan TMA Banjir.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#090b0f",

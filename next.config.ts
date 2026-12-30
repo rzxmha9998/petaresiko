@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  async redirects() {
+    return [
+      {
+        source: "/downloads/siagagis.apk",
+        destination: "/downloads/peta-risiko-pk3d.apk",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

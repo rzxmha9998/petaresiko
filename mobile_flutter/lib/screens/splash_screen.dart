@@ -199,7 +199,21 @@ class _SplashScreenState extends State<SplashScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 18),
+                          FadeTransition(
+                            opacity: _logoOpacity,
+                            child: const Text(
+                              'SiagaGIS',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
                           Transform.scale(
                             scaleX: _dividerScale.value,
                             child: Container(
@@ -218,20 +232,20 @@ class _SplashScreenState extends State<SplashScreen>
                               ),
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 14),
                           FadeTransition(
                             opacity: _subtitleOpacity,
                             child: SlideTransition(
                               position: _subtitleSlide,
                               child: const Text(
-                                'PUSAT KRISIS DAN KEGAWATDARURATAN\nKESEHATAN DAERAH • PROVINSI DKI JAKARTA',
+                                'Sistem Informasi Geografis Siaga Risiko • PK3D DKI Jakarta',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: Color(0xFFCBD5E1),
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  letterSpacing: 1.4,
-                                  height: 1.55,
+                                  letterSpacing: 0.6,
+                                  height: 1.5,
                                 ),
                               ),
                             ),
