@@ -138,7 +138,9 @@ export function buildPlotingMarkerHtml(
   const cursorStyle = options?.canDrag ? "grab" : "pointer";
   const movingRing = options?.isMoving
     ? "outline:2px dashed #38bdf8;outline-offset:3px;border-radius:8px;"
-    : "";
+    : options?.canDrag
+      ? "outline:1.5px dashed #f59e0b;outline-offset:3px;border-radius:8px;"
+      : "";
 
   let innerHtml = "";
 

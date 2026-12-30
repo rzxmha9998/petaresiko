@@ -182,6 +182,7 @@ interface AdminRiskMapProps {
   draftGasPoints: [number, number][];
   draftEvacuationStart: { lat: number; lng: number } | null;
   movingPlotingItemId: string | null;
+  isUnlockDragPloting?: boolean;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
   is3D: boolean;
@@ -297,6 +298,7 @@ export default function AdminRiskMap({
   draftGasPoints,
   draftEvacuationStart,
   movingPlotingItemId,
+  isUnlockDragPloting = false,
   draftRadar,
   flyTarget,
   is3D,
@@ -1987,10 +1989,12 @@ export default function AdminRiskMap({
 
     const currentZoom = map.getZoom();
     const canQuickDragPloting =
+      isUnlockDragPloting &&
       !isPickingRadar &&
       !isPlottingRujukan &&
       !isPlottingKegiatanItem &&
-      !isPickingEvacuation;
+      !isPickingEvacuation &&
+      !isDrawingGasPipeline;
 
     for (const item of plotingItems) {
       const isMoving = movingPlotingItemId === item.id;
@@ -2032,8 +2036,8 @@ export default function AdminRiskMap({
             </div>
           </div>
           <div style="display:flex;gap:5px;margin-top:6px;padding-top:6px;border-top:1px solid #e4e4e7;">
-            <button type="button" data-p-action="edit" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
-            <button type="button" data-p-action="move" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #7dd3fc;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;">Geser</button>
+            <button type="button" data-p-action="edit" style="padding:5px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font-size:11px;font-weight:700;cursor:pointer;">Edit</button>
+            <button type="button" data-p-action="move" style="flex:1;padding:5px 7px;border-radius:6px;border:1px solid #7dd3fc;background:#f0f9ff;color:#0369a1;font-size:11px;font-weight:700;cursor:pointer;" title="Aktifkan mode geser untuk item ini lalu kunci otomatis setelah dipindah">Geser Posisi Ini</button>
             <button type="button" data-p-action="delete" style="padding:5px 8px;border-radius:6px;border:1px solid #fecaca;background:#fef2f2;color:#b91c1c;font-size:11px;font-weight:700;cursor:pointer;">Hapus</button>
           </div>
         `;
@@ -2144,11 +2148,13 @@ export default function AdminRiskMap({
     plotingItems,
     showPlotingLayer,
     movingPlotingItemId,
+    isUnlockDragPloting,
     globalPlotingScale,
     isPickingRadar,
     isPlottingRujukan,
     isPlottingKegiatanItem,
     isPickingEvacuation,
+    isDrawingGasPipeline,
   ]);
 
   // Sync Jalur Evakuasi Base Vector Arrows + Auto-Fit Shaft Labels

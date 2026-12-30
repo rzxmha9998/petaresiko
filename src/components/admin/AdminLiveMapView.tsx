@@ -18,6 +18,7 @@ import {
   Layers,
   LayoutGrid,
   LocateFixed,
+  Lock,
   MapPin,
   Move,
   Navigation,
@@ -36,6 +37,7 @@ import {
   TrafficCone,
   Trash2,
   Undo2,
+  Unlock,
   Upload,
   Users,
   X,
@@ -234,6 +236,7 @@ export default function AdminLiveMapView() {
   const [movingPlotingItemId, setMovingPlotingItemId] = useState<string | null>(
     null
   );
+  const [isUnlockDragPloting, setIsUnlockDragPloting] = useState(false);
   const [globalPlotingScale, setGlobalPlotingScale] = useState<number>(1.0);
   const [globalEvacScale, setGlobalEvacScale] = useState<number>(1.0);
 
@@ -1452,6 +1455,9 @@ export default function AdminLiveMapView() {
         draftGasPoints={draftGasPoints}
         draftEvacuationStart={draftEvacStart}
         movingPlotingItemId={movingPlotingItemId}
+        isUnlockDragPloting={
+          isUnlockDragPloting && !briefingMode && !evacuationCardMode
+        }
         draftRadar={draftRadar}
         flyTarget={flyTarget}
         is3D={is3D}
@@ -1607,6 +1613,20 @@ export default function AdminLiveMapView() {
                 className="cursor-pointer rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700"
               >
                 Batal
+              </button>
+            </div>
+          )}
+          {isUnlockDragPloting && !movingPlotingItemId && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/60 bg-[#0d1118]/95 px-3 py-2 text-xs font-semibold text-amber-300 shadow-xl">
+              <Unlock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>Mode Geser Ploting Aktif — seret ikon di peta untuk memindah</span>
+              <button
+                type="button"
+                onClick={() => setIsUnlockDragPloting(false)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded bg-amber-500 px-2 py-0.5 text-[10.5px] font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                <Lock className="h-3 w-3" />
+                <span>Kunci</span>
               </button>
             </div>
           )}
@@ -1859,6 +1879,47 @@ export default function AdminLiveMapView() {
                 {activePlotingType || isPlottingRujukan
                   ? "Batal Ploting"
                   : "Ploting"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsUnlockDragPloting((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setShowPlotingLayer(true);
+                    setActivePlotingType(null);
+                    setIsPlottingRujukan(false);
+                    setPlotPickerOpen(false);
+                    setIsPickingEvacuation(null);
+                    setDraftEvacStart(null);
+                    setIsDrawingGasPipeline(false);
+                    setDraftGasPoints([]);
+                    setGasPickerOpen(false);
+                    setIsPickingRadar(false);
+                  }
+                  return next;
+                });
+              }}
+              className={`btn-tactile inline-flex shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                isUnlockDragPloting
+                  ? "border-amber-400/70 bg-amber-500 text-zinc-950 shadow-sm hover:bg-amber-400"
+                  : "border-zinc-700 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700 hover:text-white"
+              }`}
+              title={
+                isUnlockDragPloting
+                  ? "Mode Geser Aktif — marker ploting dapat diseret. Klik untuk mengunci kembali."
+                  : "Ploting Terkunci — aman dari geser tidak sengaja. Klik untuk membuka mode geser."
+              }
+            >
+              {isUnlockDragPloting ? (
+                <Unlock className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span>
+                {isUnlockDragPloting ? "Mode Geser Aktif" : "Ploting Terkunci"}
               </span>
             </button>
 
@@ -2363,6 +2424,55 @@ export default function AdminLiveMapView() {
                         <span>Hapus</span>
                       </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUnlockDragPloting((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            setShowPlotingLayer(true);
+                            setActivePlotingType(null);
+                            setIsPlottingRujukan(false);
+                            setPlotPickerOpen(false);
+                            setIsPickingEvacuation(null);
+                            setDraftEvacStart(null);
+                            setIsDrawingGasPipeline(false);
+                            setDraftGasPoints([]);
+                            setGasPickerOpen(false);
+                            setIsPickingRadar(false);
+                          }
+                          return next;
+                        });
+                      }}
+                      className={`btn-tactile flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] font-bold transition-colors ${
+                        isUnlockDragPloting
+                          ? "border-amber-400/70 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                          : "border-zinc-700 bg-[#0b0e14] text-zinc-200 hover:border-zinc-500 hover:bg-zinc-900"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        {isUnlockDragPloting ? (
+                          <Unlock className="h-3.5 w-3.5 text-amber-400" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                        )}
+                        <span>
+                          {isUnlockDragPloting
+                            ? "Mode Geser Aktif (Bisa Diseret)"
+                            : "Ploting Terkunci (Aman dari Geser)"}
+                        </span>
+                      </span>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          isUnlockDragPloting
+                            ? "bg-amber-500 text-zinc-950"
+                            : "bg-zinc-800 text-zinc-300"
+                        }`}
+                      >
+                        {isUnlockDragPloting ? "KUNCI" : "BUKA"}
+                      </span>
+                    </button>
 
                     {/* Kontrol Skala Global Cepat */}
                     <div className="space-y-2 rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5 text-[11px]">
@@ -4002,25 +4112,44 @@ export default function AdminLiveMapView() {
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={() => setPlotingItemModalOpen(false)}
-              className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={savingPlotingItem}
-              className="btn-tactile cursor-pointer rounded-xl bg-teal-500 px-4 py-2 font-bold text-zinc-950 hover:bg-teal-400 disabled:opacity-50"
-            >
-              {savingPlotingItem
-                ? "Menyimpan..."
-                : editingPlotingItem
-                  ? "Simpan Perubahan"
-                  : "Simpan Item"}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            {editingPlotingItem ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const target = editingPlotingItem;
+                  setPlotingItemModalOpen(false);
+                  handleStartMovePlotingItem(target);
+                }}
+                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-500/40 bg-sky-500/15 px-3 py-2 font-bold text-sky-300 hover:bg-sky-500/25"
+                title="Buka kunci sementara khusus item ini untuk digeser lalu terkunci otomatis"
+              >
+                <Move className="h-3.5 w-3.5" />
+                <span>Geser Posisi Ini</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPlotingItemModalOpen(false)}
+                className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={savingPlotingItem}
+                className="btn-tactile cursor-pointer rounded-xl bg-teal-500 px-4 py-2 font-bold text-zinc-950 hover:bg-teal-400 disabled:opacity-50"
+              >
+                {savingPlotingItem
+                  ? "Menyimpan..."
+                  : editingPlotingItem
+                    ? "Simpan Perubahan"
+                    : "Simpan Item"}
+              </button>
+            </div>
           </div>
         </form>
       </ModalShell>
