@@ -7,6 +7,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Building2,
+  Camera,
   ChevronDown,
   Compass,
   Crosshair,
@@ -62,6 +63,7 @@ import {
   getPlotingAssetMeta,
 } from "@/components/maps/plotingMarker";
 import { JAKARTA_CENTER, JAKARTA_DEFAULT_ZOOM } from "@/data/jakartaRiskZones";
+import { isBundaranHiActivity } from "@/lib/cctv/bundaranHiCctv";
 import { normalizeManualRsList } from "@/lib/geo/evacuationGeometry";
 import {
   formatPipelineLength,
@@ -101,6 +103,18 @@ const AdminRiskMap = dynamic(() => import("@/components/maps/AdminRiskMap"), {
     </div>
   ),
 });
+
+const BundaranHiCctvPanel = dynamic(
+  () => import("@/components/admin/BundaranHiCctvPanel"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full w-full items-center justify-center border-t border-slate-800 bg-slate-950 text-xs text-slate-400">
+        Memuat Panel CCTV Bundaran HI...
+      </div>
+    ),
+  }
+);
 
 function formatWibShort(iso: string) {
   try {
@@ -182,6 +196,7 @@ export default function AdminLiveMapView() {
   const [showEvacuationLayer, setShowEvacuationLayer] = useState(true);
   const [showGasPipelineLayer, setShowGasPipelineLayer] = useState(false);
   const [evacuationCardMode, setEvacuationCardMode] = useState(false);
+  const [cctvPanelOpen, setCctvPanelOpen] = useState(false);
   const [showTraffic, setShowTraffic] = useState(false);
   const [is3D, setIs3D] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
@@ -356,6 +371,20 @@ export default function AdminLiveMapView() {
       kegiatanPlotingList.find((k) => k.id === activeKegiatanId) ?? null,
     [kegiatanPlotingList, activeKegiatanId]
   );
+
+  const isBundaranHiActive = useMemo(
+    () => isBundaranHiActivity(activeKegiatan?.nama_kegiatan),
+    [activeKegiatan]
+  );
+
+  const showBundaranHiCctvSplit =
+    cctvPanelOpen && isBundaranHiActive && !briefingMode && !evacuationCardMode;
+
+  useEffect(() => {
+    if (!isBundaranHiActive) {
+      setCctvPanelOpen(false);
+    }
+  }, [isBundaranHiActive]);
 
   const activePlotingItems = useMemo(
     () =>
@@ -1553,8 +1582,16 @@ export default function AdminLiveMapView() {
   return (
     <div
       ref={exportRootRef}
-      className="relative h-full w-full overflow-hidden bg-[#090b0f]"
+      className="relative flex h-full w-full flex-col overflow-hidden bg-[#090b0f]"
     >
+      {/* Top Map Pane (100% when CCTV closed, 56-58% when Split-View CCTV Bundaran HI open) */}
+      <div
+        className={
+          showBundaranHiCctvSplit
+            ? "relative h-[56%] w-full min-h-0 shrink-0 overflow-hidden md:h-[58%]"
+            : "relative min-h-0 w-full flex-1 overflow-hidden"
+        }
+      >
       {/* Full-Screen Map */}
       <AdminRiskMap
         officers={officers}
@@ -1834,12 +1871,47 @@ export default function AdminLiveMapView() {
             )}
           </div>
 
+          {isBundaranHiActive && (
+            <button
+              type="button"
+              onClick={() => {
+                setLayerPopoverOpen(false);
+                setCameraPopoverOpen(false);
+                setKegiatanPopoverOpen(false);
+                setCctvPanelOpen((prev) => !prev);
+              }}
+              className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+                cctvPanelOpen
+                  ? "border-sky-400/70 bg-sky-500 text-slate-950 hover:bg-sky-400"
+                  : "border-sky-500/35 bg-slate-900/85 text-sky-300 hover:border-sky-400/60 hover:text-sky-200"
+              }`}
+              title={
+                cctvPanelOpen
+                  ? "Tutup Panel CCTV Bundaran HI dan hentikan seluruh stream"
+                  : "Buka Panel Split-View 8 Kamera CCTV Bundaran HI"
+              }
+            >
+              <Camera className="h-3.5 w-3.5 shrink-0" />
+              <span>{cctvPanelOpen ? "Tutup CCTV" : "Buka CCTV"}</span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                  cctvPanelOpen
+                    ? "bg-slate-950/20 text-slate-950"
+                    : "bg-sky-500/20 text-sky-200"
+                }`}
+              >
+                8
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
               setLayerPopoverOpen(false);
               setCameraPopoverOpen(false);
               setKegiatanPopoverOpen(false);
+              setCctvPanelOpen(false);
               setBriefingMode(true);
             }}
             className="btn-tactile hidden cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/50 hover:text-teal-300 sm:inline-flex"
@@ -2685,6 +2757,7 @@ export default function AdminLiveMapView() {
                 setIsPickingEvacuation(null);
                 setDraftEvacStart(null);
                 setDrawerOpen(false);
+                setCctvPanelOpen(false);
                 setShowEvacuationLayer(true);
                 setEvacuationCardMode(true);
               }}
@@ -4125,6 +4198,14 @@ export default function AdminLiveMapView() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+      </div>
+
+      {/* Bottom Split Panel: CCTV Bundaran HI (hanya render & load saat dibuka) */}
+      {showBundaranHiCctvSplit && (
+        <div className="h-[44%] w-full min-h-0 shrink-0 md:h-[42%]">
+          <BundaranHiCctvPanel onClose={() => setCctvPanelOpen(false)} />
         </div>
       )}
 

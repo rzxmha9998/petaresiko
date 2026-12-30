@@ -543,6 +543,24 @@ function AdminRiskMap({
     map.on("dragstart", () => onAutoRotateChangeRef.current(false));
     map.on("touchstart", () => onAutoRotateChangeRef.current(false));
 
+    let resizeRafId: number | null = null;
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" && containerRef.current
+        ? new ResizeObserver(() => {
+            if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+            resizeRafId = requestAnimationFrame(() => {
+              resizeRafId = null;
+              if (mapRef.current) {
+                mapRef.current.resize();
+                projectEvacuationArrows();
+              }
+            });
+          })
+        : null;
+    if (resizeObserver && containerRef.current) {
+      resizeObserver.observe(containerRef.current);
+    }
+
     map.on("error", () => {
       if (
         !styleReadyRef.current &&
@@ -1430,6 +1448,8 @@ function AdminRiskMap({
     const plotingMap = plotingMarkersRef.current;
 
     return () => {
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+      resizeObserver?.disconnect();
       for (const entry of markersMap.values()) {
         if (entry.animId !== null) cancelAnimationFrame(entry.animId);
         entry.marker.remove();
