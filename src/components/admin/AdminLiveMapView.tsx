@@ -186,7 +186,9 @@ export default function AdminLiveMapView() {
   const topRightZoneRef = useRef<HTMLDivElement | null>(null);
   const bottomDockRef = useRef<HTMLDivElement | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [unitFilter, setUnitFilter] = useState<"ALL" | "Ambulans" | "TRC">("ALL");
+  const [unitFilter, setUnitFilter] = useState<
+    "ALL" | "Ambulans" | "TRC" | "TRC Ranger"
+  >("ALL");
 
   const [basemap, setBasemap] = useState<BasemapId>("esri_gis");
   const [showRiskLayer, setShowRiskLayer] = useState(true);
@@ -3677,21 +3679,23 @@ export default function AdminLiveMapView() {
                       className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] py-2 pl-8 pr-3 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                     />
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(["ALL", "Ambulans", "TRC"] as const).map((unit) => (
-                      <button
-                        key={unit}
-                        type="button"
-                        onClick={() => setUnitFilter(unit)}
-                        className={`btn-tactile cursor-pointer rounded-xl py-1.5 text-[11px] font-semibold ${
-                          unitFilter === unit
-                            ? "bg-sky-500 text-zinc-950"
-                            : "border border-zinc-800 bg-[#0b0e14] text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {unit === "ALL" ? "Semua" : unit}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                    {(["ALL", "Ambulans", "TRC", "TRC Ranger"] as const).map(
+                      (unit) => (
+                        <button
+                          key={unit}
+                          type="button"
+                          onClick={() => setUnitFilter(unit)}
+                          className={`btn-tactile cursor-pointer rounded-xl py-1.5 text-[11px] font-semibold ${
+                            unitFilter === unit
+                              ? "bg-sky-500 text-zinc-950"
+                              : "border border-zinc-800 bg-[#0b0e14] text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {unit === "ALL" ? "Semua" : unit}
+                        </button>
+                      )
+                    )}
                   </div>
                 </div>
 
@@ -3743,11 +3747,21 @@ export default function AdminLiveMapView() {
                                   {profile.nama_lengkap}
                                 </span>
                               </div>
-                              <div className="mt-0.5 text-[11px] text-zinc-400">
-                                {profile.unit_tim} •{" "}
-                                {formatWibShort(
-                                  latestLocation?.updated_at ?? profile.last_seen
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                                {profile.unit_tim === "TRC Ranger" ? (
+                                  <span className="inline-flex items-center rounded-md border border-sky-500/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                                    TRC Ranger
+                                  </span>
+                                ) : (
+                                  <span>{profile.unit_tim}</span>
                                 )}
+                                <span>•</span>
+                                <span>
+                                  {formatWibShort(
+                                    latestLocation?.updated_at ??
+                                      profile.last_seen
+                                  )}
+                                </span>
                               </div>
                             </div>
                             {latestLocation ? (

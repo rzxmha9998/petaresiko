@@ -43,6 +43,7 @@ import {
   getRiskZoneColor,
   isOfficerGpsLive,
   isOfficerSessionActive,
+  isTrcRangerUnit,
 } from "./officerIcon";
 import {
   applyPlotingMarkerScale,
@@ -1712,7 +1713,8 @@ function AdminRiskMap({
       if (!latestLocation) continue;
       const gpsLive = isOfficerGpsLive(latestLocation.updated_at, nowMs);
       const isSelected = selectedOfficerId === profile.id;
-      const sig = `${profile.nama_lengkap}|${Math.round(latestLocation.kecepatan_kmh)}|${isSelected ? 1 : 0}|${gpsLive ? 1 : 0}`;
+      const sig = `${profile.nama_lengkap}|${profile.unit_tim}|${Math.round(latestLocation.kecepatan_kmh)}|${isSelected ? 1 : 0}|${gpsLive ? 1 : 0}`;
+      const isRanger = isTrcRangerUnit(profile.unit_tim);
 
       const nearest = getNearestHospitals(
         latestLocation.latitude,
@@ -1723,11 +1725,15 @@ function AdminRiskMap({
       const nearestGov = nearest.pemerintah[0] ?? null;
       const nearestPriv = nearest.swasta[0] ?? null;
 
+      const unitBadgeHtml = isRanger
+        ? `<span style="display:inline-flex;align-items:center;padding:1px 7px;border-radius:9999px;background:#e0f2fe;color:#0369a1;font-weight:700;font-size:10.5px;border:1px solid #7dd3fc;">TRC Ranger</span>`
+        : `<b>${escapeHtml(profile.unit_tim)}</b>`;
+
       const popupHtml = `
         <div style="min-width:230px;max-width:270px;font-size:12px;color:#18181b;line-height:1.4;">
           <div style="font-weight:700;color:#09090b;">${escapeHtml(profile.nama_lengkap)}</div>
-          <div style="margin-top:2px;color:#52525b;">
-            Unit: <b>${escapeHtml(profile.unit_tim)}</b> •
+          <div style="margin-top:3px;color:#52525b;display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
+            <span>Unit:</span> ${unitBadgeHtml} <span>•</span>
             <span style="font-weight:600;color:${gpsLive ? "#047857" : "#71717a"};">
               ${gpsLive ? "GPS Online" : "Standby / HP Terkunci"}
             </span>

@@ -1159,11 +1159,20 @@ export default function PetugasTrackerClient({
                       <div className="truncate text-xs font-semibold text-zinc-100">
                         {p.nama_lengkap}
                       </div>
-                      <div className="text-[11px] text-zinc-400">
-                        {p.unit_tim} •{" "}
-                        {latestLocation
-                          ? `${latestLocation.kecepatan_kmh.toFixed(1)} km/j`
-                          : "Menunggu GPS"}
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        {p.unit_tim === "TRC Ranger" ? (
+                          <span className="inline-flex items-center rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300 ring-1 ring-sky-500/40">
+                            TRC Ranger
+                          </span>
+                        ) : (
+                          <span>{p.unit_tim}</span>
+                        )}
+                        <span>•</span>
+                        <span>
+                          {latestLocation
+                            ? `${latestLocation.kecepatan_kmh.toFixed(1)} km/j`
+                            : "Menunggu GPS"}
+                        </span>
                       </div>
                     </div>
                     {latestLocation && (

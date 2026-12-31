@@ -22,7 +22,7 @@ export default function AdminLoginForm({
 
   const [mode, setMode] = useState<"login" | "register">("login");
   const [namaLengkap, setNamaLengkap] = useState("");
-  const [unitTim, setUnitTim] = useState<"TRC" | "Ambulans">("TRC");
+  const [unitTim, setUnitTim] = useState<"TRC" | "Ambulans" | "TRC Ranger">("TRC");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -252,12 +252,15 @@ export default function AdminLoginForm({
               <select
                 value={unitTim}
                 onChange={(e) =>
-                  setUnitTim(e.target.value as "TRC" | "Ambulans")
+                  setUnitTim(e.target.value as "TRC" | "Ambulans" | "TRC Ranger")
                 }
                 className="w-full rounded-xl border border-slate-300/90 bg-white/95 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
               >
                 <option value="TRC" className="bg-white text-slate-900">
                   TRC (Tim Reaksi Cepat)
+                </option>
+                <option value="TRC Ranger" className="bg-white text-slate-900">
+                  TRC Ranger (Motor Reaksi Cepat)
                 </option>
                 <option value="Ambulans" className="bg-white text-slate-900">
                   Ambulans PK3D

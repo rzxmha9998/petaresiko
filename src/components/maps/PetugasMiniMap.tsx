@@ -39,6 +39,7 @@ import {
   getRiskZoneColor,
   isOfficerGpsLive,
   isOfficerSessionActive,
+  isTrcRangerUnit,
 } from "./officerIcon";
 import {
   applyPlotingMarkerScale,
@@ -1444,11 +1445,15 @@ function PetugasMiniMap({
     }
 
     for (const [id, info] of desired.entries()) {
-      const sig = `${info.label}|${Math.round(info.speedKmh)}|${info.isSelf ? 1 : 0}|${info.isGpsLive ? 1 : 0}`;
+      const sig = `${info.label}|${info.unitTim}|${Math.round(info.speedKmh)}|${info.isSelf ? 1 : 0}|${info.isGpsLive ? 1 : 0}`;
+      const isRanger = isTrcRangerUnit(info.unitTim);
+      const unitHtml = isRanger
+        ? `<span style="display:inline-flex;align-items:center;padding:1px 6px;border-radius:9999px;background:#e0f2fe;color:#0369a1;font-weight:700;font-size:10.5px;border:1px solid #7dd3fc;">TRC Ranger</span>`
+        : `<b>${escapeHtml(info.unitTim)}</b>`;
       const popupHtml = `
         <div style="font-size:12px;color:#18181b;">
-          <div style="font-weight:700;">${info.label}</div>
-          <div>Unit: ${info.unitTim} • ${info.isGpsLive ? "GPS Online" : "Standby / HP Terkunci"}</div>
+          <div style="font-weight:700;">${escapeHtml(info.label)}</div>
+          <div style="margin-top:2px;display:flex;align-items:center;flex-wrap:wrap;gap:4px;"><span>Unit:</span> ${unitHtml} <span>•</span> <span>${info.isGpsLive ? "GPS Online" : "Standby / HP Terkunci"}</span></div>
           <div>Kecepatan: ${info.speedKmh.toFixed(1)} km/jam</div>
         </div>
       `;

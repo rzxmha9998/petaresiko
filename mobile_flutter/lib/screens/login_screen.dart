@@ -461,6 +461,12 @@ class _LoginScreenState extends State<LoginScreen>
                                             child: Text('TRC (Tim Reaksi Cepat)'),
                                           ),
                                           DropdownMenuItem(
+                                            value: 'TRC Ranger',
+                                            child: Text(
+                                              'TRC Ranger (Motor Reaksi Cepat)',
+                                            ),
+                                          ),
+                                          DropdownMenuItem(
                                             value: 'Ambulans',
                                             child: Text('Ambulans PK3D'),
                                           ),

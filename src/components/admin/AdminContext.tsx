@@ -163,7 +163,7 @@ interface AdminContextValue {
     nama: string;
     email: string;
     password: string;
-    unit: "Ambulans" | "TRC";
+    unit: "Ambulans" | "TRC" | "TRC Ranger";
   }) => Promise<{ error: string | null }>;
   logout: () => Promise<void>;
 }
@@ -717,7 +717,7 @@ export function AdminProvider({
       nama: string;
       email: string;
       password: string;
-      unit: "Ambulans" | "TRC";
+      unit: "Ambulans" | "TRC" | "TRC Ranger";
     }) => {
       const { error } = await supabaseRef.current.rpc("register_petugas", {
         p_email: input.email.trim(),

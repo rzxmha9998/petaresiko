@@ -141,19 +141,36 @@ const OfficerRowCard = memo(function OfficerRowCard({
     <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 transition-colors hover:border-slate-300 hover:bg-white sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 items-center gap-3">
         <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
-            gpsLive
-              ? "bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300"
-              : "bg-amber-100 text-amber-700 ring-1 ring-amber-300"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl text-xs font-black ${
+            profile.unit_tim === "TRC Ranger"
+              ? "bg-sky-50 text-sky-700 ring-1 ring-sky-300"
+              : gpsLive
+                ? "bg-emerald-100 text-emerald-700 ring-1 ring-emerald-300"
+                : "bg-amber-100 text-amber-700 ring-1 ring-amber-300"
           }`}
         >
-          {profile.unit_tim === "TRC" ? "TRC" : "AMB"}
+          {profile.unit_tim === "TRC Ranger" ? (
+            <img
+              src="/images/trc-ranger-motor.png"
+              alt="TRC Ranger"
+              className="h-7 w-9 object-contain"
+            />
+          ) : profile.unit_tim === "TRC" ? (
+            "TRC"
+          ) : (
+            "AMB"
+          )}
         </div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-sm font-bold text-slate-900">
               {profile.nama_lengkap}
             </span>
+            {profile.unit_tim === "TRC Ranger" && (
+              <span className="inline-flex items-center rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800 ring-1 ring-sky-300">
+                TRC Ranger
+              </span>
+            )}
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
                 gpsLive
@@ -226,7 +243,9 @@ export default function DashboardAllBento() {
   const [newNama, setNewNama] = useState("");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
-  const [newUnit, setNewUnit] = useState<"Ambulans" | "TRC">("Ambulans");
+  const [newUnit, setNewUnit] = useState<"Ambulans" | "TRC" | "TRC Ranger">(
+    "Ambulans"
+  );
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
@@ -550,12 +569,17 @@ export default function DashboardAllBento() {
             <select
               value={newUnit}
               onChange={(e) =>
-                setNewUnit(e.target.value as "Ambulans" | "TRC")
+                setNewUnit(
+                  e.target.value as "Ambulans" | "TRC" | "TRC Ranger"
+                )
               }
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
             >
               <option value="Ambulans">Ambulans PK3D</option>
               <option value="TRC">TRC / Reaksi Cepat</option>
+              <option value="TRC Ranger">
+                TRC Ranger (Motor Reaksi Cepat)
+              </option>
             </select>
           </div>
           <div>

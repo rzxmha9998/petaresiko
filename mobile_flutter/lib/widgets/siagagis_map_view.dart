@@ -285,6 +285,12 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     } catch (_) {}
 
     try {
+      final ByteData rangerData =
+          await rootBundle.load('assets/images/trc-ranger-motor.png');
+      await controller.addImage('trc_ranger', rangerData.buffer.asUint8List());
+    } catch (_) {}
+
+    try {
       final ByteData pk3dData =
           await rootBundle.load('assets/ploting/ambulans-pk3d.png');
       await controller.addImage(
@@ -1226,14 +1232,18 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     for (final entry in desired.entries) {
       final id = entry.key;
       final info = entry.value;
+      final normUnit = info.unitTim.trim().toLowerCase();
+      final isRanger = normUnit == 'trc ranger' || normUnit == 'trc_ranger';
+      final iconImg = isRanger ? 'trc_ranger' : 'ambulance';
+      final iconScale = isRanger ? 1.35 : 1.65;
       final existing = _officerSymbols[id];
       if (existing == null) {
         try {
           final sym = await controller.addSymbol(
             SymbolOptions(
               geometry: LatLng(info.lat, info.lng),
-              iconImage: 'ambulance',
-              iconSize: 1.65,
+              iconImage: iconImg,
+              iconSize: iconScale,
               iconRotate: 0.0,
               textField: info.label,
               textOffset: const Offset(0, 1.9),
@@ -1251,7 +1261,8 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
             existing,
             SymbolOptions(
               geometry: LatLng(info.lat, info.lng),
-              iconSize: 1.65,
+              iconImage: iconImg,
+              iconSize: iconScale,
               iconRotate: 0.0,
               textField: info.label,
             ),
@@ -3363,12 +3374,14 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           final radarItems = uniqueRadars.values.toList();
 
           final filteredOfficers = widget.officers.where((o) {
-            if (unitFilter == 'ambulans' &&
-                !o.unitTim.toLowerCase().contains('ambulan')) {
+            final u = o.unitTim.trim().toLowerCase();
+            if (unitFilter == 'ambulans' && !u.contains('ambulan')) {
               return false;
             }
-            if (unitFilter == 'trc' &&
-                !o.unitTim.toLowerCase().contains('trc')) {
+            if (unitFilter == 'trc' && (!u.contains('trc') || u.contains('ranger'))) {
+              return false;
+            }
+            if (unitFilter == 'trc_ranger' && !u.contains('ranger')) {
               return false;
             }
             if (officerQuery.trim().isNotEmpty) {
@@ -3574,6 +3587,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                 ('semua', 'Semua'),
                                 ('ambulans', 'Ambulans'),
                                 ('trc', 'TRC'),
+                                ('trc_ranger', 'TRC Ranger'),
                               ])
                                 ChoiceChip(
                                   label: Text(f.$2),
@@ -3613,6 +3627,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                             )
                           else
                             ...filteredOfficers.map((o) {
+                              final isRanger = o.unitTim.trim().toLowerCase() ==
+                                      'trc ranger' ||
+                                  o.unitTim.trim().toLowerCase() ==
+                                      'trc_ranger';
                               return Container(
                                 margin: const EdgeInsets.only(bottom: 8),
                                 padding: const EdgeInsets.all(11),
@@ -3624,29 +3642,87 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                 ),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: o.isGpsLive
-                                            ? const Color(0xFF10B981)
-                                            : const Color(0xFFF59E0B),
+                                    if (isRanger)
+                                      Container(
+                                        width: 34,
+                                        height: 24,
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE0F2FE),
+                                          borderRadius:
+                                              BorderRadius.circular(7),
+                                          border: Border.all(
+                                            color: const Color(0xFF7DD3FC),
+                                          ),
+                                        ),
+                                        child: Image.asset(
+                                          'assets/images/trc-ranger-motor.png',
+                                          fit: BoxFit.contain,
+                                        ),
+                                      )
+                                    else
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: o.isGpsLive
+                                              ? const Color(0xFF10B981)
+                                              : const Color(0xFFF59E0B),
+                                        ),
                                       ),
-                                    ),
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Text(
-                                            o.label,
-                                            style: const TextStyle(
-                                              color: Color(0xFF0F172A),
-                                              fontSize: 13,
-                                              fontWeight: FontWeight.w800,
-                                            ),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  o.label,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF0F172A),
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (isRanger)
+                                                Container(
+                                                  margin: const EdgeInsets.only(
+                                                      left: 6),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 6,
+                                                    vertical: 2,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color:
+                                                        const Color(0xFFE0F2FE),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                          0xFF7DD3FC),
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                    'TRC Ranger',
+                                                    style: TextStyle(
+                                                      color: Color(0xFF0369A1),
+                                                      fontSize: 9.5,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                           const SizedBox(height: 2),
                                           Text(

@@ -94,14 +94,21 @@ export interface OfficerIconOptions {
   isGpsLive?: boolean;
 }
 
+export function isTrcRangerUnit(unitTim?: string | null): boolean {
+  const normalized = (unitTim ?? "").trim().toLowerCase();
+  return normalized === "trc ranger" || normalized === "trc_ranger";
+}
+
 export function buildAmbulanceMarkerHtml({
   label,
+  unitTim,
   speedKmh = 0,
   isSelected = false,
   isSelf = false,
   isGpsLive = true,
 }: OfficerIconOptions): string {
   const safeLabel = escapeHtml(label);
+  const isRanger = isTrcRangerUnit(unitTim);
   const isMoving = isGpsLive && speedKmh >= 2;
   const ringColor = !isGpsLive
     ? "#71717a"
@@ -125,18 +132,25 @@ export function buildAmbulanceMarkerHtml({
     : isMoving
       ? ` • ${Math.round(speedKmh)} km/j`
       : "";
+  const imgSrc = isRanger
+    ? "/images/trc-ranger-motor.png"
+    : "/images/ambulance-marker.png";
+  const imgAlt = isRanger ? "Motor TRC Ranger" : "Ambulans PK3D";
+  const imgStyle = isRanger
+    ? `position:relative;width:56px;height:35px;object-fit:contain;filter:${imgFilter};`
+    : `position:relative;width:52px;height:29px;object-fit:contain;filter:${imgFilter};`;
 
   return `
-    <div style="position:relative;width:76px;height:60px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;pointer-events:auto;cursor:pointer;">
-      <div style="position:relative;width:54px;height:32px;display:flex;align-items:center;justify-content:center;">
-        ${isGpsLive ? `<span class="ambulance-beacon-pulse" style="position:absolute;width:34px;height:34px;border-radius:9999px;border:2px solid ${ringColor};background:${ringColor}28;"></span>` : ""}
+    <div style="position:relative;width:78px;height:64px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;pointer-events:auto;cursor:pointer;">
+      <div style="position:relative;width:58px;height:36px;display:flex;align-items:center;justify-content:center;">
+        ${isGpsLive ? `<span class="ambulance-beacon-pulse" style="position:absolute;width:36px;height:36px;border-radius:9999px;border:2px solid ${ringColor};background:${ringColor}28;"></span>` : ""}
         <img
-          src="/images/ambulance-marker.png"
-          alt="Ambulans PK3D"
-          style="position:relative;width:52px;height:29px;object-fit:contain;filter:${imgFilter};"
+          src="${imgSrc}"
+          alt="${imgAlt}"
+          style="${imgStyle}"
         />
       </div>
-      <div style="margin-top:2px;max-width:140px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeBg};color:${isGpsLive ? "#f4f4f5" : "#d4d4d8"};font-size:10px;font-weight:700;line-height:1.25;padding:2px 6px;border-radius:6px;border:1px solid ${ringColor};box-shadow:0 2px 8px rgba(0,0,0,0.5);">
+      <div style="margin-top:2px;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:${badgeBg};color:${isGpsLive ? "#f4f4f5" : "#d4d4d8"};font-size:10px;font-weight:700;line-height:1.25;padding:2px 6px;border-radius:6px;border:1px solid ${ringColor};box-shadow:0 2px 8px rgba(0,0,0,0.5);">
         ${safeLabel}${suffix}
       </div>
     </div>

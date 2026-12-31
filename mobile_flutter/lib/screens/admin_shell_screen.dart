@@ -677,6 +677,10 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                   items: const [
                     DropdownMenuItem(value: 'Ambulans', child: Text('Ambulans')),
                     DropdownMenuItem(value: 'TRC', child: Text('TRC')),
+                    DropdownMenuItem(
+                      value: 'TRC Ranger',
+                      child: Text('TRC Ranger (Motor Reaksi Cepat)'),
+                    ),
                   ],
                   onChanged: (v) {
                     if (v != null) setDialogState(() => unit = v);
