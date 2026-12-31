@@ -533,6 +533,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
         const SymbolLayerProperties(
           symbolPlacement: 'point',
           textField: ['get', 'nama_jalur'],
+          textFont: ['Noto Sans Bold'],
           textSize: [
             'interpolate',
             ['linear'],
@@ -550,7 +551,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           textAllowOverlap: false,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SiagaGIS gas layer err: $e');
+    }
 
     // 4. Jalur Evakuasi Arrows + Auto-Fit Street Labels
     try {
@@ -586,18 +589,19 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
         const SymbolLayerProperties(
           symbolPlacement: 'point',
           textField: ['get', 'nama_jalur'],
+          textFont: ['Noto Sans Bold'],
           textSize: [
             'interpolate',
             ['exponential', 2],
             ['zoom'],
             13,
-            ['*', 0.8125, ['coalesce', ['get', '_textScale'], 1]],
+            3.2,
             15,
-            ['*', 3.25, ['coalesce', ['get', '_textScale'], 1]],
+            7.8,
             17,
-            ['*', 13, ['coalesce', ['get', '_textScale'], 1]],
+            16.5,
             19,
-            ['*', 52, ['coalesce', ['get', '_textScale'], 1]],
+            38.0,
           ],
           textRotate: ['coalesce', ['get', '_textRotate'], 0],
           textAnchor: 'center',
@@ -612,7 +616,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           textHaloWidth: 1.2,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SiagaGIS evac layer err: $e');
+    }
 
     // 5. Titik Rujukan (RS Pemerintah, RS Swasta, Puskesmas/Pustu)
     try {
@@ -630,14 +636,16 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
             ['linear'],
             ['zoom'],
             10,
-            ['*', 0.34, ['coalesce', ['get', '_iconScale'], 1.0]],
+            0.32,
             14,
-            ['*', 0.46, ['coalesce', ['get', '_iconScale'], 1.0]],
+            0.44,
             17,
-            ['*', 0.58, ['coalesce', ['get', '_iconScale'], 1.0]],
+            0.56,
           ],
           iconAllowOverlap: true,
+          iconIgnorePlacement: true,
           textField: ['get', 'nama'],
+          textFont: ['Noto Sans Bold'],
           textSize: 10.0,
           textOffset: [0, 1.55],
           textAnchor: 'top',
@@ -648,9 +656,11 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           textOptional: true,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SiagaGIS rujukan layer err: $e');
+    }
 
-    // 6. Ploting Kegiatan (Tenda, Ambulans PK3D/Dinkes, Label Lokasi, Stage, VIP)
+    // 6. Ploting Kegiatan (Tenda, Ambulans PK3D/Dinkes, Mobil PMI, Label Lokasi, Stage, VIP)
     try {
       await controller.addGeoJsonSource('ploting-items-source', {
         'type': 'FeatureCollection',
@@ -665,39 +675,44 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
             'interpolate',
             ['linear'],
             ['zoom'],
-            12,
-            ['*', 0.35, ['coalesce', ['get', '_iconScale'], 0.5]],
-            15,
-            ['*', 0.72, ['coalesce', ['get', '_iconScale'], 0.5]],
-            17,
-            ['*', 0.96, ['coalesce', ['get', '_iconScale'], 0.5]],
-            19,
-            ['*', 1.25, ['coalesce', ['get', '_iconScale'], 0.5]],
+            11,
+            0.28,
+            14,
+            0.46,
+            16,
+            0.64,
+            18,
+            0.88,
           ],
+          iconAnchor: 'center',
           iconAllowOverlap: true,
           iconIgnorePlacement: true,
           textField: ['get', 'nama'],
+          textFont: ['Noto Sans Bold'],
           textSize: [
             'interpolate',
             ['linear'],
             ['zoom'],
             13,
-            8.0,
+            8.5,
             16,
-            9.5,
+            10.0,
             18,
-            10.5,
+            11.0,
           ],
-          textOffset: [0, 1.55],
+          textOffset: [0, 1.65],
           textAnchor: 'top',
           textMaxWidth: 12,
           textColor: '#FFFFFF',
           textHaloColor: '#090B0F',
-          textHaloWidth: 1.5,
+          textHaloWidth: 1.6,
+          textAllowOverlap: true,
           textOptional: true,
         ),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('SiagaGIS ploting layer err: $e');
+    }
 
     _styleReady = true;
     try {
@@ -1245,6 +1260,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               iconImage: iconImg,
               iconSize: iconScale,
               iconRotate: 0.0,
+              fontNames: const ['Noto Sans Bold'],
               textField: info.label,
               textOffset: const Offset(0, 1.9),
               textSize: 10.5,

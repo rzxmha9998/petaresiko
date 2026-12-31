@@ -2,6 +2,9 @@ import 'dart:convert';
 
 enum MapBasemap { esriGis, esriStreet, dark, city, satellite }
 
+const String _openFreeMapGlyphsUrl =
+    'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf';
+
 extension MapBasemapExt on MapBasemap {
   String get label => switch (this) {
         MapBasemap.esriGis => 'Esri GIS',
@@ -14,6 +17,7 @@ extension MapBasemapExt on MapBasemap {
   String get styleString => switch (this) {
         MapBasemap.esriGis => jsonEncode({
             'version': 8,
+            'glyphs': _openFreeMapGlyphsUrl,
             'sources': {
               'esri-world-imagery': {
                 'type': 'raster',
@@ -53,6 +57,7 @@ extension MapBasemapExt on MapBasemap {
           }),
         MapBasemap.esriStreet => jsonEncode({
             'version': 8,
+            'glyphs': _openFreeMapGlyphsUrl,
             'sources': {
               'esri-world-street': {
                 'type': 'raster',
@@ -78,6 +83,7 @@ extension MapBasemapExt on MapBasemap {
         MapBasemap.city => 'https://tiles.openfreemap.org/styles/liberty',
         MapBasemap.satellite => jsonEncode({
             'version': 8,
+            'glyphs': _openFreeMapGlyphsUrl,
             'sources': {
               'esri-satellite': {
                 'type': 'raster',
