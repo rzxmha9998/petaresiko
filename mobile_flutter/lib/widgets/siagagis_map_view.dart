@@ -11,12 +11,18 @@ import '../utils/map_icon_generator.dart';
 class MapOfficerMarker {
   final String id;
   final String label;
+  final String unitTim;
+  final double speedKmh;
+  final bool isGpsLive;
   final double lat;
   final double lng;
 
   const MapOfficerMarker({
     required this.id,
     required this.label,
+    this.unitTim = 'TRC',
+    this.speedKmh = 0,
+    this.isGpsLive = true,
     required this.lat,
     required this.lng,
   });
@@ -31,10 +37,15 @@ class SiagaGisMapView extends StatefulWidget {
   final List<PlotingItem> plotingItems;
   final List<JalurEvakuasi> jalurEvakuasiList;
   final List<JalurPipaGas> jalurPipaGasList;
+  final String? activeKegiatanId;
+  final bool showAllPloting;
+  final int allPlotingItemsCount;
   final ({double lat, double lng, int seq})? focusTarget;
   final LatLng initialCenter;
   final double initialZoom;
   final Widget? extraBottomLeftControls;
+  final void Function(String? id)? onSelectKegiatan;
+  final void Function(bool next)? onToggleShowAllPloting;
   final Future<void> Function({
     required String namaZona,
     required double latitude,
@@ -48,11 +59,24 @@ class SiagaGisMapView extends StatefulWidget {
       onToggleRadarPublish;
   final Future<void> Function(String id, bool published)?
       onToggleKegiatanPublish;
+  final Future<void> Function(KegiatanPloting kegiatan)?
+      onToggleKegiatanKategori;
+  final Future<void> Function(String id)? onDeleteKegiatan;
   final Future<void> Function({
     required String nama,
     required String kategori,
     String? keterangan,
   })? onCreateKegiatanPloting;
+  final Future<void> Function({
+    required String kegiatanId,
+    required String tipe,
+    required String nama,
+    String? keterangan,
+    required double lat,
+    required double lng,
+  })? onCreatePlotingItem;
+  final Future<void> Function(String id)? onDeletePlotingItem;
+  final Future<void> Function(String officerId)? onRequestOfficerLocation;
 
   const SiagaGisMapView({
     super.key,
@@ -64,15 +88,25 @@ class SiagaGisMapView extends StatefulWidget {
     required this.plotingItems,
     required this.jalurEvakuasiList,
     this.jalurPipaGasList = const [],
+    this.activeKegiatanId,
+    this.showAllPloting = false,
+    this.allPlotingItemsCount = 0,
     this.focusTarget,
     this.initialCenter = const LatLng(-6.2088, 106.8456),
     this.initialZoom = 12.6,
     this.extraBottomLeftControls,
+    this.onSelectKegiatan,
+    this.onToggleShowAllPloting,
     this.onSaveRadarGroup,
     this.onDeleteRadarZone,
     this.onToggleRadarPublish,
     this.onToggleKegiatanPublish,
+    this.onToggleKegiatanKategori,
+    this.onDeleteKegiatan,
     this.onCreateKegiatanPloting,
+    this.onCreatePlotingItem,
+    this.onDeletePlotingItem,
+    this.onRequestOfficerLocation,
   });
 
   @override
@@ -86,6 +120,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
   final Map<String, Symbol> _officerSymbols = {};
 
   MapBasemap _basemap = MapBasemap.esriGis;
+  bool _is3D = true;
   bool _showRiskLayer = true;
   bool _showRadarLayer = true;
   bool _showOfficersLayer = true;
@@ -110,6 +145,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
   double _hijauRadius = 1000;
   final _radarNameController = TextEditingController(text: 'Titik Rawan Banjir');
 
+  // Admin tap-to-plot item state
+  String? _pendingPlotingType;
+
   @override
   void initState() {
     super.initState();
@@ -123,9 +161,73 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     _updateRadarPulseTimer();
   }
 
+  KegiatanPloting? get _activeKegiatan {
+    if (widget.kegiatanList.isEmpty) return null;
+    if (widget.activeKegiatanId != null) {
+      final found = widget.kegiatanList
+          .where((k) => k.id == widget.activeKegiatanId)
+          .firstOrNull;
+      if (found != null) return found;
+    }
+    return widget.kegiatanList.first;
+  }
+
+  String _plotingTipeLabel(String tipe) => switch (tipe) {
+        'tenda' => 'Tenda Medis',
+        'ambulans_pk3d' => 'Ambulans PK3D',
+        'ambulans_dinkes' => 'Ambulans Dinkes',
+        'mobil_pmi' => 'Mobil PMI',
+        'label_lokasi' => 'Label Lokasi',
+        'stage' => 'Stage',
+        'vip' => 'Area VIP',
+        _ => 'Titik Ploting',
+      };
+
   Future<void> animateTo(double lat, double lng, {double zoom = 15.8}) async {
     await _mapController?.animateCamera(
       CameraUpdate.newLatLngZoom(LatLng(lat, lng), zoom),
+    );
+  }
+
+  Future<void> _fitToPoints(List<LatLng> pts) async {
+    final controller = _mapController;
+    if (controller == null || pts.isEmpty) return;
+    if (pts.length == 1) {
+      await animateTo(pts.first.latitude, pts.first.longitude, zoom: 16.0);
+      return;
+    }
+    var minLat = pts.first.latitude;
+    var maxLat = pts.first.latitude;
+    var minLng = pts.first.longitude;
+    var maxLng = pts.first.longitude;
+    for (final p in pts) {
+      if (p.latitude < minLat) minLat = p.latitude;
+      if (p.latitude > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLng) minLng = p.longitude;
+      if (p.longitude > maxLng) maxLng = p.longitude;
+    }
+    if ((maxLat - minLat).abs() < 0.0005 && (maxLng - minLng).abs() < 0.0005) {
+      await animateTo((minLat + maxLat) / 2, (minLng + maxLng) / 2, zoom: 16.0);
+      return;
+    }
+    await controller.animateCamera(
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(
+          southwest: LatLng(minLat, minLng),
+          northeast: LatLng(maxLat, maxLng),
+        ),
+        left: 48,
+        top: 90,
+        right: 48,
+        bottom: 90,
+      ),
+    );
+  }
+
+  Future<void> _toggle3DMode() async {
+    setState(() => _is3D = !_is3D);
+    await _mapController?.animateCamera(
+      CameraUpdate.tiltTo(_is3D ? 45.0 : 0.0),
     );
   }
 
@@ -1189,7 +1291,174 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     return null;
   }
 
+  void _openCreatePlotingItemSheet(String tipe, LatLng coords) {
+    final activeKeg = _activeKegiatan;
+    if (activeKeg == null || widget.onCreatePlotingItem == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Pilih atau buat Kegiatan Ploting terlebih dahulu.'),
+        ),
+      );
+      return;
+    }
+
+    final namaCtrl = TextEditingController();
+    final ketCtrl = TextEditingController();
+    var saving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              14,
+              18,
+              MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Tambah ${_plotingTipeLabel(tipe)}',
+                    style: const TextStyle(
+                      color: Color(0xFF0F172A),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Kegiatan: ${activeKeg.namaKegiatan} • ${coords.latitude.toStringAsFixed(5)}, ${coords.longitude.toStringAsFixed(5)}',
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 11.5,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: namaCtrl,
+                    autofocus: true,
+                    style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13.5),
+                    decoration: InputDecoration(
+                      labelText: 'Nama Unit / Lokasi *',
+                      hintText: 'Mis. PK3D Unit 02 / Tenda Posko 1',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: ketCtrl,
+                    style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13),
+                    decoration: InputDecoration(
+                      labelText: 'Keterangan (opsional)',
+                      filled: true,
+                      fillColor: const Color(0xFFF8FAFC),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    height: 44,
+                    child: ElevatedButton(
+                      onPressed: saving
+                          ? null
+                          : () async {
+                              if (namaCtrl.text.trim().isEmpty) return;
+                              setSheetState(() => saving = true);
+                              try {
+                                await widget.onCreatePlotingItem!(
+                                  kegiatanId: activeKeg.id,
+                                  tipe: tipe,
+                                  nama: namaCtrl.text.trim(),
+                                  keterangan: ketCtrl.text.trim(),
+                                  lat: coords.latitude,
+                                  lng: coords.longitude,
+                                );
+                                if (ctx.mounted) Navigator.of(ctx).pop();
+                                if (mounted) {
+                                  setState(() => _pendingPlotingType = null);
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        '${_plotingTipeLabel(tipe)} berhasil ditambahkan.',
+                                      ),
+                                      backgroundColor: const Color(0xFF059669),
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                if (ctx.mounted) {
+                                  setSheetState(() => saving = false);
+                                }
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Gagal menyimpan: $e'),
+                                      backgroundColor: const Color(0xFFDC2626),
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0284C7),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      child: Text(saving ? 'Menyimpan...' : 'Simpan ke Peta'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleMapClick(Point<double> point, LatLng coords) async {
+    if (widget.isAdmin && _pendingPlotingType != null) {
+      final tipe = _pendingPlotingType!;
+      _openCreatePlotingItemSheet(tipe, coords);
+      return;
+    }
+
     if (widget.isAdmin && _isAddingRadar) {
       setState(() {
         _draftLat = coords.latitude;
@@ -1410,10 +1679,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (_) => SafeArea(
         child: Padding(
@@ -1426,20 +1695,22 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: badgeColor),
+                      color: badgeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       label,
                       style: TextStyle(
                         color: badgeColor,
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -1449,9 +1720,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 item.nama,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               if (item.telepon != null && item.telepon!.isNotEmpty) ...[
@@ -1459,9 +1730,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   'Telp: ${item.telepon}',
                   style: const TextStyle(
-                    color: Color(0xFF38BDF8),
+                    color: Color(0xFF0284C7),
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -1470,7 +1741,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   item.alamat!,
                   style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
+                    color: Color(0xFF475569),
                     fontSize: 12.5,
                   ),
                 ),
@@ -1480,7 +1751,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   item.keterangan!,
                   style: const TextStyle(
-                    color: Color(0xFF94A3B8),
+                    color: Color(0xFF64748B),
                     fontSize: 12,
                   ),
                 ),
@@ -1497,7 +1768,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   icon: const Icon(Icons.directions_rounded, size: 19),
                   label: const Text('Buka Rute Google Maps'),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0EA5E9),
+                    backgroundColor: const Color(0xFF0284C7),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
@@ -1505,7 +1776,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     ),
                     textStyle: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
@@ -1520,7 +1791,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
   void _showPlotingItemSheet(PlotingItem item) {
     final (label, badgeColor) = switch (item.tipe) {
       'tenda' => ('Tenda Medis', const Color(0xFF0284C7)),
-      'ambulans_pk3d' => ('Ambulans PK3D', const Color(0xFFEC4899)),
+      'ambulans_pk3d' => ('Ambulans PK3D', const Color(0xFFDB2777)),
       'ambulans_dinkes' => ('Ambulans Dinkes', const Color(0xFF16A34A)),
       'mobil_pmi' => ('Mobil PMI', const Color(0xFFDC2626)),
       'label_lokasi' => ('Label Lokasi', const Color(0xFFDC2626)),
@@ -1528,51 +1799,78 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
       'vip' => ('Area VIP', const Color(0xFFCA8A04)),
       _ => ('Titik Ploting', const Color(0xFF0284C7)),
     };
+    final parentKegiatan = widget.kegiatanList
+        .where((k) => k.id == item.kegiatanId)
+        .firstOrNull;
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
-      builder: (_) => SafeArea(
+      builder: (ctx) => SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.18),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: badgeColor),
+                      color: badgeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       label,
                       style: TextStyle(
                         color: badgeColor,
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
+                  if (parentKegiatan != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: Text(
+                        parentKegiatan.namaKegiatan,
+                        style: const TextStyle(
+                          color: Color(0xFF0F172A),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
               Text(
                 item.nama,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               if (item.keterangan != null && item.keterangan!.isNotEmpty) ...[
@@ -1580,7 +1878,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   item.keterangan!,
                   style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
+                    color: Color(0xFF475569),
                     fontSize: 12.5,
                   ),
                 ),
@@ -1595,29 +1893,61 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 ),
               ),
               const SizedBox(height: 14),
-              SizedBox(
-                height: 44,
-                child: ElevatedButton.icon(
-                  onPressed: () => unawaited(
-                    _openGoogleMapsUrl(
-                      _googleMapsPinRouteUrl(item.lat, item.lng),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 44,
+                      child: ElevatedButton.icon(
+                        onPressed: () => unawaited(
+                          _openGoogleMapsUrl(
+                            _googleMapsPinRouteUrl(item.lat, item.lng),
+                          ),
+                        ),
+                        icon: const Icon(Icons.directions_rounded, size: 19),
+                        label: const Text('Buka Google Maps'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF0284C7),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  icon: const Icon(Icons.directions_rounded, size: 19),
-                  label: const Text('Buka Google Maps'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0EA5E9),
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  if (widget.isAdmin && widget.onDeletePlotingItem != null) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.of(ctx).pop();
+                          await widget.onDeletePlotingItem!(item.id);
+                        },
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                        label: const Text('Hapus'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFB91C1C),
+                          side: const BorderSide(color: Color(0xFFFECACA)),
+                          backgroundColor: const Color(0xFFFEF2F2),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     ),
-                    textStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                  ],
+                ],
               ),
             ],
           ),
@@ -1633,11 +1963,11 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (_) => SafeArea(
         child: Padding(
@@ -1650,18 +1980,18 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0x2EE11D48),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: const Color(0xFFE11D48)),
+                      color: const Color(0xFFFFF1F2),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFFECDD3)),
                     ),
                     child: const Text(
                       'JALUR EVAKUASI',
                       style: TextStyle(
-                        color: Color(0xFFFDA4AF),
+                        color: Color(0xFFBE123C),
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                       ),
@@ -1673,7 +2003,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 jalur.namaJalur,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -1686,14 +2016,14 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0x1FE11D48),
+                    color: const Color(0xFFFFF1F2),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0x4DE11D48)),
+                    border: Border.all(color: const Color(0xFFFECDD3)),
                   ),
                   child: Text(
                     'Catatan: ${jalur.catatan}',
                     style: const TextStyle(
-                      color: Color(0xFFFECDD3),
+                      color: Color(0xFF9F1239),
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1704,7 +2034,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               const Text(
                 'RUMAH SAKIT TERDEKAT',
                 style: TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: Color(0xFF64748B),
                   fontSize: 11,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 0.6,
@@ -1715,13 +2045,13 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF111822),
+                    color: const Color(0xFFF8FAFC),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFF1E293B)),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
                   ),
                   child: const Text(
                     'Belum ada RS terdekat yang ditambahkan oleh admin.',
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12),
+                    style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                   ),
                 )
               else
@@ -1739,9 +2069,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF111822),
+                          color: const Color(0xFFF8FAFC),
                           borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFF1E293B)),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
                         ),
                         child: Row(
                           children: [
@@ -1749,7 +2079,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                               child: Text(
                                 '${idx + 1}. ${rs.nama.toUpperCase()}${rs.jarak.isNotEmpty ? " : ${rs.jarak}" : ""}',
                                 style: const TextStyle(
-                                  color: Colors.white,
+                                  color: Color(0xFF0F172A),
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -1769,10 +2099,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                   vertical: 5,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0x260EA5E9),
+                                  color: const Color(0xFFE0F2FE),
                                   borderRadius: BorderRadius.circular(8),
                                   border: Border.all(
-                                    color: const Color(0x660EA5E9),
+                                    color: const Color(0xFFBAE6FD),
                                   ),
                                 ),
                                 child: const Row(
@@ -1781,15 +2111,15 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                     Icon(
                                       Icons.directions_rounded,
                                       size: 13,
-                                      color: Color(0xFF38BDF8),
+                                      color: Color(0xFF0284C7),
                                     ),
                                     SizedBox(width: 4),
                                     Text(
                                       'Rute',
                                       style: TextStyle(
-                                        color: Color(0xFF38BDF8),
+                                        color: Color(0xFF0284C7),
                                         fontSize: 11,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ],
@@ -1818,7 +2148,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     ),
                     textStyle: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
@@ -1832,12 +2162,11 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
   void _showRadarZoneSheet(ZonaRisiko z) {
     final badgeColor = switch (z.tingkatRisiko) {
-      'Tinggi' => const Color(0xFFEF4444),
-      'Sedang' => const Color(0xFFF59E0B),
-      _ => const Color(0xFF10B981),
+      'Tinggi' => const Color(0xFFDC2626),
+      'Sedang' => const Color(0xFFD97706),
+      _ => const Color(0xFF059669),
     };
 
-    // Collect all rings in the concentric group if available
     final groupRings = z.groupId != null
         ? (widget.radarZones
             .where((item) => item.groupId == z.groupId)
@@ -1849,11 +2178,11 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
@@ -1866,20 +2195,22 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: badgeColor),
+                      color: badgeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       'Radar Kejadian • ${z.tingkatRisiko}',
                       style: TextStyle(
                         color: badgeColor,
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -1887,8 +2218,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   Text(
                     z.wilayah,
                     style: const TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -1897,7 +2229,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 cleanTitle.isEmpty ? z.namaZona : cleanTitle,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -1906,7 +2238,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 'Status: ${z.jenisRisiko} • Diperbarui: ${formatWibTime(z.createdAt)}',
                 style: const TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: Color(0xFF64748B),
                   fontSize: 11.5,
                 ),
               ),
@@ -1914,9 +2246,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF111822),
+                  color: const Color(0xFFF8FAFC),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF1E293B)),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1924,7 +2256,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     const Text(
                       'RADIUS CINCIN RADAR',
                       style: TextStyle(
-                        color: Color(0xFF94A3B8),
+                        color: Color(0xFF64748B),
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
                         letterSpacing: 0.5,
@@ -1935,9 +2267,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                       Builder(builder: (_) {
                         final ring = groupRings[i];
                         final ringColor = switch (ring.tingkatRisiko) {
-                          'Tinggi' => const Color(0xFFEF4444),
-                          'Sedang' => const Color(0xFFF59E0B),
-                          _ => const Color(0xFF10B981),
+                          'Tinggi' => const Color(0xFFDC2626),
+                          'Sedang' => const Color(0xFFD97706),
+                          _ => const Color(0xFF059669),
                         };
                         final inner = (ring.innerRadiusMeter ?? 0).round();
                         final outer = ring.radiusMeter.round();
@@ -1960,8 +2292,8 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                   'Ring ${i + 1} (${ring.tingkatRisiko}): ${inner > 0 ? "$inner m – " : "0 – "}$outer m',
                                   style: TextStyle(
                                     color: isSelected
-                                        ? Colors.white
-                                        : const Color(0xFFCBD5E1),
+                                        ? const Color(0xFF0F172A)
+                                        : const Color(0xFF475569),
                                     fontSize: 12,
                                     fontWeight: isSelected
                                         ? FontWeight.w800
@@ -1982,7 +2314,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   z.deskripsi!,
                   style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
+                    color: Color(0xFF475569),
                     fontSize: 12.5,
                   ),
                 ),
@@ -2000,8 +2332,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                           size: 17),
                       label: const Text('Fokus Titik'),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF38BDF8),
-                        side: const BorderSide(color: Color(0x6638BDF8)),
+                        foregroundColor: const Color(0xFF0284C7),
+                        side: const BorderSide(color: Color(0xFFBAE6FD)),
+                        backgroundColor: const Color(0xFFF0F9FF),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -2019,7 +2352,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                       icon: const Icon(Icons.directions_rounded, size: 17),
                       label: const Text('Navigasi'),
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF0EA5E9),
+                        backgroundColor: const Color(0xFF0284C7),
                         foregroundColor: Colors.white,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -2053,14 +2386,14 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: z.isPublishedToPetugas
-                        ? const Color(0x26F59E0B)
-                        : const Color(0xFF10B981),
+                        ? const Color(0xFFFFFBEB)
+                        : const Color(0xFF059669),
                     foregroundColor: z.isPublishedToPetugas
-                        ? const Color(0xFFFCD34D)
-                        : const Color(0xFF090B0F),
+                        ? const Color(0xFFB45309)
+                        : Colors.white,
                     elevation: 0,
                     side: z.isPublishedToPetugas
-                        ? const BorderSide(color: Color(0x66F59E0B))
+                        ? const BorderSide(color: Color(0xFFFCD34D))
                         : BorderSide.none,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -2082,9 +2415,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         : 'Hapus Zona Radar',
                   ),
                   style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFFCA5A5),
-                    side: const BorderSide(color: Color(0x66EF4444)),
-                    backgroundColor: const Color(0x1AEF4444),
+                    foregroundColor: const Color(0xFFB91C1C),
+                    side: const BorderSide(color: Color(0xFFFECACA)),
+                    backgroundColor: const Color(0xFFFEF2F2),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
@@ -2100,15 +2433,15 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
   void _showRiskZoneSheet(RiskZoneInfo rz) {
     final badgeColor = rz.tingkatRisiko == 'Tinggi'
-        ? const Color(0xFFEF4444)
-        : const Color(0xFFF59E0B);
+        ? const Color(0xFFDC2626)
+        : const Color(0xFFD97706);
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (_) => SafeArea(
         child: Padding(
@@ -2121,20 +2454,22 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: badgeColor),
+                      color: badgeColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: badgeColor.withValues(alpha: 0.4),
+                      ),
                     ),
                     child: Text(
                       'Risiko ${rz.tingkatRisiko} • IRBI ${rz.indeksIrbi}',
                       style: TextStyle(
                         color: badgeColor,
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -2142,8 +2477,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   Text(
                     rz.wilayah,
                     style: const TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ],
@@ -2152,7 +2488,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 rz.namaZona,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                 ),
@@ -2161,16 +2497,16 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 'Jenis Bahaya: ${rz.kerentanan}',
                 style: const TextStyle(
-                  color: Color(0xFF38BDF8),
+                  color: Color(0xFF0284C7),
                   fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 rz.deskripsi,
                 style: const TextStyle(
-                  color: Color(0xFFCBD5E1),
+                  color: Color(0xFF475569),
                   fontSize: 12.5,
                 ),
               ),
@@ -2191,17 +2527,18 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
   void _showGasPipelineSheet(JalurPipaGas pipe) {
     final badgeColor = switch (pipe.tekanan) {
-      'tinggi' => const Color(0xFFFACC15),
-      'rendah' => const Color(0xFFFDE047),
-      _ => const Color(0xFFF59E0B),
+      'tinggi' => const Color(0xFFCA8A04),
+      'rendah' => const Color(0xFFEAB308),
+      _ => const Color(0xFFD97706),
     };
     final mid = pipe.midpointLngLat;
 
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (ctx) => SafeArea(
         child: Padding(
@@ -2214,20 +2551,20 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
+                      horizontal: 9,
+                      vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: badgeColor),
+                      color: const Color(0xFFFEF9C3),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFFFDE047)),
                     ),
                     child: Text(
                       'Jalur Pipa Gas • ${pipe.tekananLabel}',
                       style: TextStyle(
                         color: badgeColor,
                         fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -2236,7 +2573,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     Text(
                       'Ø ${pipe.diameter}',
                       style: const TextStyle(
-                        color: Color(0xFFE2E8F0),
+                        color: Color(0xFF0F172A),
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -2247,7 +2584,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 pipe.namaJalur,
                 style: const TextStyle(
-                  color: Colors.white,
+                  color: Color(0xFF0F172A),
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
                 ),
@@ -2256,7 +2593,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
               Text(
                 'Operator: ${pipe.operatorName?.trim().isNotEmpty == true ? pipe.operatorName : '-'} • ${pipe.coordinates.length} titik koordinat',
                 style: const TextStyle(
-                  color: Color(0xFF94A3B8),
+                  color: Color(0xFF64748B),
                   fontSize: 12,
                 ),
               ),
@@ -2266,7 +2603,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 Text(
                   pipe.keterangan!,
                   style: const TextStyle(
-                    color: Color(0xFFCBD5E1),
+                    color: Color(0xFF475569),
                     fontSize: 12.5,
                   ),
                 ),
@@ -2275,6 +2612,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
+                  height: 44,
                   child: ElevatedButton.icon(
                     onPressed: () {
                       Navigator.of(ctx).pop();
@@ -2288,13 +2626,14 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     label: const Text('Buka Titik di Google Maps'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFACC15),
-                      foregroundColor: const Color(0xFF090B0F),
+                      foregroundColor: const Color(0xFF0F172A),
+                      elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                       textStyle: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
@@ -2379,10 +2718,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -2392,8 +2731,8 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           }
 
           return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2403,27 +2742,49 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF334155),
+                        color: const Color(0xFFCBD5E1),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Basemap & Layer Peta',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Peta, Kamera & Layer',
+                          style: TextStyle(
+                            color: Color(0xFF0F172A),
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          unawaited(animateTo(-6.2000, 106.8450, zoom: 12.0));
+                        },
+                        icon: const Icon(Icons.my_location_rounded, size: 15),
+                        label: const Text('Reset DKI'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF0284C7),
+                          visualDensity: VisualDensity.compact,
+                          textStyle: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   const Text(
                     'GAYA PETA UTAMA',
                     style: TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 0.6,
                     ),
                   ),
@@ -2448,13 +2809,13 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                           ),
                           decoration: BoxDecoration(
                             color: active
-                                ? const Color(0xFF0EA5E9)
-                                : const Color(0xFF111822),
+                                ? const Color(0xFF0284C7)
+                                : const Color(0xFFF8FAFC),
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(
                               color: active
-                                  ? const Color(0xFF38BDF8)
-                                  : const Color(0xFF1E293B),
+                                  ? const Color(0xFF0284C7)
+                                  : const Color(0xFFE2E8F0),
                             ),
                           ),
                           child: Text(
@@ -2464,20 +2825,73 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
-                              color: active ? Colors.white : const Color(0xFFCBD5E1),
+                              color: active
+                                  ? Colors.white
+                                  : const Color(0xFF334155),
                             ),
                           ),
                         ),
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.view_in_ar_rounded,
+                          size: 17,
+                          color: Color(0xFF0284C7),
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Mode Kamera Peta (3D / 2D)',
+                            style: TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment<bool>(value: true, label: Text('3D')),
+                            ButtonSegment<bool>(value: false, label: Text('2D')),
+                          ],
+                          selected: {_is3D},
+                          showSelectedIcon: false,
+                          style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onSelectionChanged: (sel) {
+                            final next3d = sel.first;
+                            if (next3d != _is3D) {
+                              unawaited(_toggle3DMode());
+                              setSheetState(() {});
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 14),
                   const Text(
                     'LAYER OPERASIONAL',
                     style: TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                       letterSpacing: 0.6,
                     ),
                   ),
@@ -2490,7 +2904,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.layers_rounded,
                         label: 'Risiko',
                         active: _showRiskLayer,
-                        activeColor: const Color(0xFFEF4444),
+                        activeColor: const Color(0xFFDC2626),
                         onTap: () {
                           toggle(() => _showRiskLayer = !_showRiskLayer);
                           _syncRiskGeoJson();
@@ -2500,7 +2914,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.radar_rounded,
                         label: 'Radar',
                         active: _showRadarLayer,
-                        activeColor: const Color(0xFFF59E0B),
+                        activeColor: const Color(0xFFD97706),
                         onTap: () {
                           toggle(() => _showRadarLayer = !_showRadarLayer);
                           _syncRadarGeoJson();
@@ -2511,7 +2925,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.location_on_rounded,
                         label: widget.isAdmin ? 'Petugas' : 'Rekan',
                         active: _showOfficersLayer,
-                        activeColor: const Color(0xFF10B981),
+                        activeColor: const Color(0xFF059669),
                         onTap: () {
                           toggle(() => _showOfficersLayer = !_showOfficersLayer);
                           unawaited(_syncOfficerMarkers());
@@ -2521,7 +2935,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.flag_rounded,
                         label: 'Ploting',
                         active: _showPlotingLayer,
-                        activeColor: const Color(0xFF38BDF8),
+                        activeColor: const Color(0xFF0284C7),
                         onTap: () {
                           toggle(() => _showPlotingLayer = !_showPlotingLayer);
                           _syncPlotingGeoJson();
@@ -2531,7 +2945,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.route_rounded,
                         label: 'Evakuasi',
                         active: _showEvacuationLayer,
-                        activeColor: const Color(0xFFF43F5E),
+                        activeColor: const Color(0xFFE11D48),
                         onTap: () {
                           toggle(() =>
                               _showEvacuationLayer = !_showEvacuationLayer);
@@ -2542,7 +2956,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.local_hospital_rounded,
                         label: 'RS',
                         active: _showHospitalLayer,
-                        activeColor: const Color(0xFF0EA5E9),
+                        activeColor: const Color(0xFF0284C7),
                         onTap: () {
                           toggle(() => _showHospitalLayer = !_showHospitalLayer);
                           _syncRujukanGeoJson();
@@ -2552,7 +2966,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.medical_services_rounded,
                         label: 'Puskesmas',
                         active: _showPuskesmasLayer,
-                        activeColor: const Color(0xFF10B981),
+                        activeColor: const Color(0xFF059669),
                         onTap: () {
                           toggle(() =>
                               _showPuskesmasLayer = !_showPuskesmasLayer);
@@ -2563,7 +2977,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.traffic_rounded,
                         label: 'Lalu Lintas',
                         active: _showTrafficLayer,
-                        activeColor: const Color(0xFF22C55E),
+                        activeColor: const Color(0xFF16A34A),
                         onTap: () {
                           toggle(() => _showTrafficLayer = !_showTrafficLayer);
                           unawaited(_syncTrafficLayer());
@@ -2573,7 +2987,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         icon: Icons.local_fire_department_rounded,
                         label: 'Pipa Gas',
                         active: _showGasPipelineLayer,
-                        activeColor: const Color(0xFFFACC15),
+                        activeColor: const Color(0xFFCA8A04),
                         onTap: () {
                           toggle(() =>
                               _showGasPipelineLayer = !_showGasPipelineLayer);
@@ -2600,10 +3014,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
@@ -2616,7 +3030,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
 
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.72,
+            initialChildSize: 0.74,
             minChildSize: 0.45,
             maxChildSize: 0.92,
             builder: (_, scrollCtrl) => SafeArea(
@@ -2634,7 +3048,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                       width: 40,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF334155),
+                        color: const Color(0xFFCBD5E1),
                         borderRadius: BorderRadius.circular(4),
                       ),
                     ),
@@ -2643,24 +3057,24 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   const Text(
                     'Publikasi ke Akun Petugas',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15.5,
+                      color: Color(0xFF0F172A),
+                      fontSize: 16,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 4),
                   const Text(
                     'Item baru otomatis Draft Admin. Aktifkan sakelar agar tampil di Web & APK Petugas.',
-                    style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11.5),
+                    style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
                   ),
                   if (widget.onCreateKegiatanPloting != null) ...[
                     const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF111822),
+                        color: const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF1E293B)),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2668,9 +3082,9 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                           const Text(
                             'Buat Plotingan Baru (Default Draft)',
                             style: TextStyle(
-                              color: Colors.white,
+                              color: Color(0xFF0F172A),
                               fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -2687,22 +3101,24 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                     ),
                                     decoration: BoxDecoration(
                                       color: kategori == 'kegiatan'
-                                          ? const Color(0x2614B8A6)
-                                          : const Color(0xFF0D1118),
+                                          ? const Color(0xFFCCFBF1)
+                                          : Colors.white,
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color: kategori == 'kegiatan'
-                                            ? const Color(0xFF2DD4BF)
-                                            : const Color(0xFF1E293B),
+                                            ? const Color(0xFF0D9488)
+                                            : const Color(0xFFCBD5E1),
                                       ),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'Ploting Kegiatan',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: kategori == 'kegiatan'
+                                            ? const Color(0xFF0F766E)
+                                            : const Color(0xFF475569),
                                         fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
@@ -2720,22 +3136,24 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                     ),
                                     decoration: BoxDecoration(
                                       color: kategori == 'krisis_kesehatan'
-                                          ? const Color(0x26F43F5E)
-                                          : const Color(0xFF0D1118),
+                                          ? const Color(0xFFFFE4E6)
+                                          : Colors.white,
                                       borderRadius: BorderRadius.circular(10),
                                       border: Border.all(
                                         color: kategori == 'krisis_kesehatan'
-                                            ? const Color(0xFFFB7185)
-                                            : const Color(0xFF1E293B),
+                                            ? const Color(0xFFE11D48)
+                                            : const Color(0xFFCBD5E1),
                                       ),
                                     ),
-                                    child: const Text(
+                                    child: Text(
                                       'Krisis Kesehatan',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        color: Colors.white,
+                                        color: kategori == 'krisis_kesehatan'
+                                            ? const Color(0xFFBE123C)
+                                            : const Color(0xFF475569),
                                         fontSize: 11.5,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
@@ -2747,13 +3165,27 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                           TextField(
                             controller: namaCtrl,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: Color(0xFF0F172A),
                               fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               isDense: true,
+                              filled: true,
+                              fillColor: Colors.white,
                               hintText: 'Nama (mis. KRISIS BANJIR JAKTIM)',
-                              hintStyle: TextStyle(color: Color(0xFF64748B)),
+                              hintStyle:
+                                  const TextStyle(color: Color(0xFF94A3B8)),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFCBD5E1)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFCBD5E1)),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -2778,8 +3210,12 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                                     }
                                   },
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF0EA5E9),
+                              backgroundColor: const Color(0xFF0284C7),
                               foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
                             ),
                             child: Text(
                               saving ? 'Menyimpan...' : 'Simpan Draft Plotingan',
@@ -2793,9 +3229,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   const Text(
                     'PLOTING KEGIATAN & KRISIS KESEHATAN',
                     style: TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -2813,23 +3250,24 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         title: Text(
                           k.namaKegiatan,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         subtitle: Text(
                           '${k.isKrisisKesehatan ? "Krisis Kesehatan" : "Ploting Kegiatan"} • ${live ? "Live di Petugas" : "Draft Admin"}',
                           style: TextStyle(
                             color: live
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFFFBBF24),
-                            fontSize: 11,
+                                ? const Color(0xFF059669)
+                                : const Color(0xFFD97706),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         trailing: Switch(
                           value: live,
-                          activeThumbColor: const Color(0xFF10B981),
+                          activeThumbColor: const Color(0xFF059669),
                           onChanged: widget.onToggleKegiatanPublish == null
                               ? null
                               : (val) async {
@@ -2844,9 +3282,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   const Text(
                     'ZONA RADAR RISIKO',
                     style: TextStyle(
-                      color: Color(0xFF94A3B8),
+                      color: Color(0xFF64748B),
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -2864,23 +3303,24 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                         title: Text(
                           z.namaZona,
                           style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF0F172A),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                         subtitle: Text(
                           live ? 'Live di Petugas' : 'Draft Admin',
                           style: TextStyle(
                             color: live
-                                ? const Color(0xFF34D399)
-                                : const Color(0xFFFBBF24),
-                            fontSize: 11,
+                                ? const Color(0xFF059669)
+                                : const Color(0xFFD97706),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         trailing: Switch(
                           value: live,
-                          activeThumbColor: const Color(0xFF10B981),
+                          activeThumbColor: const Color(0xFF059669),
                           onChanged: widget.onToggleRadarPublish == null
                               ? null
                               : (val) async {
@@ -2899,8 +3339,1560 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
     );
   }
 
+  void _openControlPanelSheet({int initialTab = 0}) {
+    var tabIndex = initialTab;
+    var officerQuery = '';
+    var unitFilter = 'semua'; // 'semua' | 'ambulans' | 'trc'
+    var pipaQuery = '';
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final uniqueRadars = <String, ZonaRisiko>{};
+          for (final z in widget.radarZones) {
+            final key = z.groupId ?? z.id;
+            uniqueRadars.putIfAbsent(key, () => z);
+          }
+          final radarItems = uniqueRadars.values.toList();
+
+          final filteredOfficers = widget.officers.where((o) {
+            if (unitFilter == 'ambulans' &&
+                !o.unitTim.toLowerCase().contains('ambulan')) {
+              return false;
+            }
+            if (unitFilter == 'trc' &&
+                !o.unitTim.toLowerCase().contains('trc')) {
+              return false;
+            }
+            if (officerQuery.trim().isNotEmpty) {
+              final q = officerQuery.trim().toLowerCase();
+              if (!o.label.toLowerCase().contains(q) &&
+                  !o.unitTim.toLowerCase().contains(q)) {
+                return false;
+              }
+            }
+            return true;
+          }).toList();
+
+          final filteredPipes = widget.jalurPipaGasList.where((p) {
+            if (pipaQuery.trim().isEmpty) return true;
+            final q = pipaQuery.trim().toLowerCase();
+            return p.namaJalur.toLowerCase().contains(q) ||
+                (p.operatorName?.toLowerCase().contains(q) ?? false);
+          }).toList();
+
+          final kegMap = {
+            for (final k in widget.kegiatanList) k.id: k,
+          };
+
+          final activeKeg = _activeKegiatan;
+          final countByTipe = <String, int>{};
+          for (final it in widget.plotingItems) {
+            countByTipe[it.tipe] = (countByTipe[it.tipe] ?? 0) + 1;
+          }
+
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.78,
+            minChildSize: 0.45,
+            maxChildSize: 0.94,
+            builder: (_, scrollCtrl) => SafeArea(
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE0F2FE),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(
+                            Icons.tune_rounded,
+                            size: 18,
+                            color: Color(0xFF0284C7),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.isAdmin
+                                    ? 'Panel Kontrol Command Center'
+                                    : 'Panel Operasional Lapangan',
+                                style: const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '${widget.officers.length} Unit • ${widget.kegiatanList.length} Ploting • ${radarItems.length} Radar',
+                                style: const TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Icons.close_rounded),
+                          color: const Color(0xFF64748B),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 4-tab bar matching Web AdminLiveMapView
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          for (final entry in [
+                            (0, widget.isAdmin ? 'Petugas' : 'Rekan'),
+                            (1, 'Ploting'),
+                            (2, 'Radar'),
+                            (3, 'Pipa'),
+                          ])
+                            Expanded(
+                              child: GestureDetector(
+                                onTap: () =>
+                                    setSheetState(() => tabIndex = entry.$1),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: tabIndex == entry.$1
+                                        ? Colors.white
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(9),
+                                    boxShadow: tabIndex == entry.$1
+                                        ? const [
+                                            BoxShadow(
+                                              color: Color(0x140F172A),
+                                              blurRadius: 4,
+                                              offset: Offset(0, 1),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: Text(
+                                    entry.$2,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: tabIndex == entry.$1
+                                          ? const Color(0xFF0284C7)
+                                          : const Color(0xFF64748B),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollCtrl,
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        2,
+                        16,
+                        MediaQuery.of(ctx).viewInsets.bottom + 24,
+                      ),
+                      children: [
+                        if (tabIndex == 0) ...[
+                          TextField(
+                            onChanged: (v) =>
+                                setSheetState(() => officerQuery = v),
+                            style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 12.5,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: Color(0xFF64748B),
+                              ),
+                              hintText: 'Cari nama petugas atau unit...',
+                              hintStyle:
+                                  const TextStyle(color: Color(0xFF94A3B8)),
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              for (final f in [
+                                ('semua', 'Semua'),
+                                ('ambulans', 'Ambulans'),
+                                ('trc', 'TRC'),
+                              ])
+                                ChoiceChip(
+                                  label: Text(f.$2),
+                                  selected: unitFilter == f.$1,
+                                  onSelected: (_) =>
+                                      setSheetState(() => unitFilter = f.$1),
+                                  labelStyle: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: unitFilter == f.$1
+                                        ? const Color(0xFF0284C7)
+                                        : const Color(0xFF475569),
+                                  ),
+                                  selectedColor: const Color(0xFFE0F2FE),
+                                  backgroundColor: const Color(0xFFF8FAFC),
+                                  side: BorderSide(
+                                    color: unitFilter == f.$1
+                                        ? const Color(0xFF7DD3FC)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (filteredOfficers.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(
+                                child: Text(
+                                  'Tidak ada petugas aktif yang cocok.',
+                                  style: TextStyle(
+                                    color: Color(0xFF64748B),
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ...filteredOfficers.map((o) {
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: o.isGpsLive
+                                            ? const Color(0xFF10B981)
+                                            : const Color(0xFFF59E0B),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            o.label,
+                                            style: const TextStyle(
+                                              color: Color(0xFF0F172A),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${o.unitTim} • ${o.isGpsLive ? "GPS Live" : "Standby"} • ${o.speedKmh.toStringAsFixed(0)} km/j',
+                                            style: const TextStyle(
+                                              color: Color(0xFF64748B),
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (widget.isAdmin &&
+                                        widget.onRequestOfficerLocation != null)
+                                      IconButton(
+                                        tooltip: 'Minta Update Lokasi',
+                                        onPressed: () async {
+                                          await widget
+                                              .onRequestOfficerLocation!(o.id);
+                                          if (!mounted) return;
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Permintaan cek lokasi dikirim ke ${o.label}.',
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        icon: const Icon(
+                                          Icons.sensors_rounded,
+                                          size: 18,
+                                          color: Color(0xFF0284C7),
+                                        ),
+                                      ),
+                                    OutlinedButton(
+                                      onPressed: () {
+                                        Navigator.of(ctx).pop();
+                                        unawaited(animateTo(o.lat, o.lng,
+                                            zoom: 16.2));
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor:
+                                            const Color(0xFF0F172A),
+                                        side: const BorderSide(
+                                            color: Color(0xFFCBD5E1)),
+                                        backgroundColor: Colors.white,
+                                        visualDensity: VisualDensity.compact,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 6,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                      ),
+                                      child: const Text(
+                                        'Fokus',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                        ] else if (tabIndex == 1) ...[
+                          if (widget.isAdmin) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: widget.showAllPloting
+                                    ? const Color(0xFFE0F2FE)
+                                    : const Color(0xFFF8FAFC),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: widget.showAllPloting
+                                      ? const Color(0xFF38BDF8)
+                                      : const Color(0xFFE2E8F0),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.layers_rounded,
+                                    size: 18,
+                                    color: Color(0xFF0284C7),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Tampilkan Semua Plotingan (${widget.allPlotingItemsCount})',
+                                          style: const TextStyle(
+                                            color: Color(0xFF0F172A),
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const Text(
+                                          'Gabungkan seluruh titik ploting & jalur',
+                                          style: TextStyle(
+                                            color: Color(0xFF64748B),
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Switch(
+                                    value: widget.showAllPloting,
+                                    activeThumbColor: const Color(0xFF0284C7),
+                                    onChanged:
+                                        widget.onToggleShowAllPloting == null
+                                            ? null
+                                            : (val) {
+                                                widget
+                                                    .onToggleShowAllPloting!(val);
+                                                setSheetState(() {});
+                                                if (val) {
+                                                  WidgetsBinding.instance
+                                                      .addPostFrameCallback(
+                                                          (_) {
+                                                    final pts = widget
+                                                        .plotingItems
+                                                        .map((e) => LatLng(
+                                                            e.lat, e.lng))
+                                                        .toList();
+                                                    if (pts.isNotEmpty) {
+                                                      unawaited(
+                                                          _fitToPoints(pts));
+                                                    }
+                                                  });
+                                                }
+                                              },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'KEGIATAN & KRISIS KESEHATAN',
+                                    style: TextStyle(
+                                      color: Color(0xFF64748B),
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () {
+                                    Navigator.of(ctx).pop();
+                                    _openAdminPublishSheet();
+                                  },
+                                  icon: const Icon(Icons.add_rounded, size: 16),
+                                  label: const Text('Buat Baru'),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: const Color(0xFF0284C7),
+                                    visualDensity: VisualDensity.compact,
+                                    textStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: widget.kegiatanList.map((k) {
+                                final selected = !widget.showAllPloting &&
+                                    activeKeg?.id == k.id;
+                                return ChoiceChip(
+                                  label: Text(k.namaKegiatan),
+                                  selected: selected,
+                                  onSelected: (_) {
+                                    widget.onToggleShowAllPloting?.call(false);
+                                    widget.onSelectKegiatan?.call(k.id);
+                                    setSheetState(() {});
+                                  },
+                                  labelStyle: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: selected
+                                        ? const Color(0xFF0284C7)
+                                        : const Color(0xFF334155),
+                                  ),
+                                  selectedColor: const Color(0xFFE0F2FE),
+                                  backgroundColor: const Color(0xFFF8FAFC),
+                                  side: BorderSide(
+                                    color: selected
+                                        ? const Color(0xFF38BDF8)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            if (!widget.showAllPloting && activeKeg != null) ...[
+                              const SizedBox(height: 10),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            activeKeg.namaKegiatan,
+                                            style: const TextStyle(
+                                              color: Color(0xFF0F172A),
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: activeKeg
+                                                    .isPublishedToPetugas
+                                                ? const Color(0xFFD1FAE5)
+                                                : const Color(0xFFFEF3C7),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                          ),
+                                          child: Text(
+                                            activeKeg.isPublishedToPetugas
+                                                ? 'Live di Petugas'
+                                                : 'Draft Admin',
+                                            style: TextStyle(
+                                              color: activeKeg
+                                                      .isPublishedToPetugas
+                                                  ? const Color(0xFF047857)
+                                                  : const Color(0xFFB45309),
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        if (widget.onToggleKegiatanPublish !=
+                                            null)
+                                          OutlinedButton.icon(
+                                            onPressed: () async {
+                                              await widget
+                                                  .onToggleKegiatanPublish!(
+                                                activeKeg.id,
+                                                !activeKeg.isPublishedToPetugas,
+                                              );
+                                              if (ctx.mounted) {
+                                                setSheetState(() {});
+                                              }
+                                            },
+                                            icon: Icon(
+                                              activeKeg.isPublishedToPetugas
+                                                  ? Icons.visibility_off_rounded
+                                                  : Icons.visibility_rounded,
+                                              size: 14,
+                                            ),
+                                            label: Text(
+                                              activeKeg.isPublishedToPetugas
+                                                  ? 'Sembunyikan'
+                                                  : 'Tampilkan ke Petugas',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              foregroundColor:
+                                                  const Color(0xFF0F172A),
+                                              textStyle: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        if (widget.onToggleKegiatanKategori !=
+                                            null)
+                                          OutlinedButton.icon(
+                                            onPressed: () async {
+                                              await widget
+                                                  .onToggleKegiatanKategori!(
+                                                activeKeg,
+                                              );
+                                              if (ctx.mounted) {
+                                                setSheetState(() {});
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.swap_horiz_rounded,
+                                              size: 14,
+                                            ),
+                                            label: Text(
+                                              activeKeg.isKrisisKesehatan
+                                                  ? 'Ubah ke Kegiatan'
+                                                  : 'Ubah ke Krisis',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              foregroundColor:
+                                                  const Color(0xFF0284C7),
+                                              textStyle: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                        OutlinedButton.icon(
+                                          onPressed: () {
+                                            final pts = widget.plotingItems
+                                                .map((e) =>
+                                                    LatLng(e.lat, e.lng))
+                                                .toList();
+                                            Navigator.of(ctx).pop();
+                                            if (pts.isNotEmpty) {
+                                              unawaited(_fitToPoints(pts));
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.center_focus_strong_rounded,
+                                            size: 14,
+                                          ),
+                                          label: const Text('Fokus'),
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            foregroundColor:
+                                                const Color(0xFF0F172A),
+                                            textStyle: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.onDeleteKegiatan != null)
+                                          OutlinedButton.icon(
+                                            onPressed: () async {
+                                              final ok =
+                                                  await showDialog<bool>(
+                                                context: ctx,
+                                                builder: (dCtx) => AlertDialog(
+                                                  title: const Text(
+                                                      'Hapus Kegiatan?'),
+                                                  content: Text(
+                                                    'Hapus kegiatan "${activeKeg.namaKegiatan}" beserta seluruh titiknya?',
+                                                  ),
+                                                  actions: [
+                                                    TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.of(dCtx)
+                                                              .pop(false),
+                                                      child:
+                                                          const Text('Batal'),
+                                                    ),
+                                                    TextButton(
+                                                      onPressed: () =>
+                                                          Navigator.of(dCtx)
+                                                              .pop(true),
+                                                      style: TextButton
+                                                          .styleFrom(
+                                                        foregroundColor:
+                                                            const Color(
+                                                                0xFFDC2626),
+                                                      ),
+                                                      child:
+                                                          const Text('Hapus'),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                              if (ok == true) {
+                                                await widget.onDeleteKegiatan!(
+                                                    activeKeg.id);
+                                                if (ctx.mounted) {
+                                                  setSheetState(() {});
+                                                }
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 14,
+                                            ),
+                                            label: const Text('Hapus'),
+                                            style: OutlinedButton.styleFrom(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              foregroundColor:
+                                                  const Color(0xFFDC2626),
+                                              textStyle: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ] else ...[
+                            const Text(
+                              'PLOTING OPERASIONAL TERPUBLIKASI',
+                              style: TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            if (widget.kegiatanList.isEmpty)
+                              const Text(
+                                'Belum ada plotingan aktif dari admin.',
+                                style: TextStyle(
+                                  color: Color(0xFF64748B),
+                                  fontSize: 12,
+                                ),
+                              )
+                            else
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: widget.kegiatanList.map((k) {
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFE0F2FE),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: const Color(0xFFBAE6FD)),
+                                    ),
+                                    child: Text(
+                                      k.namaKegiatan,
+                                      style: const TextStyle(
+                                        color: Color(0xFF0369A1),
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                          ],
+                          if (countByTipe.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: countByTipe.entries.map((e) {
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    '${_plotingTipeLabel(e.key)}: ${e.value}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF334155),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          Text(
+                            'TITIK PLOT (${widget.plotingItems.length})',
+                            style: const TextStyle(
+                              color: Color(0xFF64748B),
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          if (widget.plotingItems.isEmpty)
+                            const Text(
+                              'Belum ada titik ploting.',
+                              style: TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 12,
+                              ),
+                            )
+                          else
+                            ...widget.plotingItems.map((it) {
+                              final origin = kegMap[it.kegiatanId];
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          Navigator.of(ctx).pop();
+                                          unawaited(animateTo(it.lat, it.lng,
+                                              zoom: 17.0));
+                                        },
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              it.nama,
+                                              style: const TextStyle(
+                                                color: Color(0xFF0F172A),
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${_plotingTipeLabel(it.tipe)}${origin != null ? " • ${origin.namaKegiatan}" : ""}',
+                                              style: const TextStyle(
+                                                color: Color(0xFF64748B),
+                                                fontSize: 11,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (widget.isAdmin &&
+                                        widget.onDeletePlotingItem != null)
+                                      IconButton(
+                                        onPressed: () async {
+                                          await widget
+                                              .onDeletePlotingItem!(it.id);
+                                          if (ctx.mounted) setSheetState(() {});
+                                        },
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: Color(0xFFDC2626),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }),
+                          if (widget.jalurEvakuasiList.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text(
+                              'JALUR EVAKUASI (${widget.jalurEvakuasiList.length})',
+                              style: const TextStyle(
+                                color: Color(0xFF64748B),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            ...widget.jalurEvakuasiList.map((j) {
+                              return ListTile(
+                                dense: true,
+                                tileColor: const Color(0xFFFFF1F2),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  side: const BorderSide(
+                                      color: Color(0xFFFECDD3)),
+                                ),
+                                leading: const Icon(
+                                  Icons.route_rounded,
+                                  color: Color(0xFFE11D48),
+                                  size: 18,
+                                ),
+                                title: Text(
+                                  j.namaJalur,
+                                  style: const TextStyle(
+                                    color: Color(0xFF0F172A),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  '${j.rsTerdekat.length} RS Terdekat manual',
+                                  style: const TextStyle(
+                                    color: Color(0xFF9F1239),
+                                    fontSize: 11,
+                                  ),
+                                ),
+                                trailing: const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: Color(0xFFE11D48),
+                                ),
+                                onTap: () {
+                                  Navigator.of(ctx).pop();
+                                  unawaited(animateTo(
+                                    (j.startLat + j.endLat) / 2,
+                                    (j.startLng + j.endLng) / 2,
+                                    zoom: 16.0,
+                                  ));
+                                  _showEvacuationSheet(j);
+                                },
+                              );
+                            }),
+                          ],
+                        ] else if (tabIndex == 2) ...[
+                          if (widget.isAdmin && widget.onSaveRadarGroup != null)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: ElevatedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(ctx).pop();
+                                  setState(() {
+                                    _isAddingRadar = true;
+                                    _pendingPlotingType = null;
+                                    _draftLat = null;
+                                    _draftLng = null;
+                                  });
+                                  _syncDraftRadarGeoJson();
+                                },
+                                icon: const Icon(
+                                  Icons.add_location_alt_rounded,
+                                  size: 18,
+                                ),
+                                label: const Text('Buat Radar 3 Cincin Baru'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF59E0B),
+                                  foregroundColor: const Color(0xFF0F172A),
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (radarItems.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(
+                                child: Text(
+                                  'Belum ada zona radar aktif.',
+                                  style: TextStyle(
+                                    color: Color(0xFF64748B),
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ...radarItems.map((z) {
+                              final live = z.isPublishedToPetugas;
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.radar_rounded,
+                                          size: 18,
+                                          color: Color(0xFFD97706),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            z.namaZona,
+                                            style: const TextStyle(
+                                              color: Color(0xFF0F172A),
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        if (widget.isAdmin)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: live
+                                                  ? const Color(0xFFD1FAE5)
+                                                  : const Color(0xFFFEF3C7),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              live ? 'Live' : 'Draft',
+                                              style: TextStyle(
+                                                color: live
+                                                    ? const Color(0xFF047857)
+                                                    : const Color(0xFFB45309),
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        if (widget.isAdmin &&
+                                            widget.onToggleRadarPublish != null)
+                                          Row(
+                                            children: [
+                                              const Text(
+                                                'Petugas:',
+                                                style: TextStyle(
+                                                  color: Color(0xFF64748B),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              Switch(
+                                                value: live,
+                                                activeThumbColor:
+                                                    const Color(0xFF059669),
+                                                onChanged: (val) async {
+                                                  await widget
+                                                      .onToggleRadarPublish!(
+                                                          z, val);
+                                                  if (ctx.mounted) {
+                                                    setSheetState(() {});
+                                                  }
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        const Spacer(),
+                                        OutlinedButton(
+                                          onPressed: () {
+                                            Navigator.of(ctx).pop();
+                                            unawaited(animateTo(
+                                              z.latitude,
+                                              z.longitude,
+                                              zoom: 15.5,
+                                            ));
+                                          },
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            foregroundColor:
+                                                const Color(0xFF0F172A),
+                                          ),
+                                          child: const Text('Fokus'),
+                                        ),
+                                        if (widget.isAdmin &&
+                                            widget.onDeleteRadarZone !=
+                                                null) ...[
+                                          const SizedBox(width: 6),
+                                          IconButton(
+                                            onPressed: () async {
+                                              await widget
+                                                  .onDeleteRadarZone!(z);
+                                              if (ctx.mounted) {
+                                                setSheetState(() {});
+                                              }
+                                            },
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              color: Color(0xFFDC2626),
+                                              size: 19,
+                                            ),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }),
+                        ] else ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _showGasPipelineLayer
+                                  ? const Color(0xFFFEF9C3)
+                                  : const Color(0xFFF8FAFC),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: _showGasPipelineLayer
+                                    ? const Color(0xFFFACC15)
+                                    : const Color(0xFFE2E8F0),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.local_fire_department_rounded,
+                                  size: 18,
+                                  color: Color(0xFFCA8A04),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Layer Pipa Gas (${widget.jalurPipaGasList.length} ruas)',
+                                    style: const TextStyle(
+                                      color: Color(0xFF0F172A),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Switch(
+                                  value: _showGasPipelineLayer,
+                                  activeThumbColor: const Color(0xFFCA8A04),
+                                  onChanged: (val) {
+                                    setState(() => _showGasPipelineLayer = val);
+                                    _syncGasPipelineGeoJson();
+                                    setSheetState(() {});
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            onChanged: (v) =>
+                                setSheetState(() => pipaQuery = v),
+                            style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 12.5,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              prefixIcon: const Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: Color(0xFF64748B),
+                              ),
+                              hintText: 'Cari ruas pipa gas atau operator...',
+                              hintStyle:
+                                  const TextStyle(color: Color(0xFF94A3B8)),
+                              filled: true,
+                              fillColor: const Color(0xFFF8FAFC),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide:
+                                    const BorderSide(color: Color(0xFFE2E8F0)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (filteredPipes.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Center(
+                                child: Text(
+                                  'Tidak ada jalur pipa gas yang cocok.',
+                                  style: TextStyle(
+                                    color: Color(0xFF64748B),
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            ...filteredPipes.take(60).map((pipe) {
+                              final mid = pipe.midpointLngLat;
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 7),
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFF8FAFC),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: const Color(0xFFE2E8F0)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            pipe.namaJalur,
+                                            style: const TextStyle(
+                                              color: Color(0xFF0F172A),
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${pipe.tekananLabel} • ${pipe.operatorName ?? "-"}',
+                                            style: const TextStyle(
+                                              color: Color(0xFF64748B),
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (mid != null)
+                                      OutlinedButton(
+                                        onPressed: () {
+                                          if (!_showGasPipelineLayer) {
+                                            setState(() =>
+                                                _showGasPipelineLayer = true);
+                                            _syncGasPipelineGeoJson();
+                                          }
+                                          Navigator.of(ctx).pop();
+                                          unawaited(animateTo(
+                                              mid[1], mid[0],
+                                              zoom: 15.5));
+                                          _showGasPipelineSheet(pipe);
+                                        },
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          foregroundColor:
+                                              const Color(0xFF0F172A),
+                                        ),
+                                        child: const Text('Fokus'),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openKegiatanQuickPickerSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Pilih Plotingan Aktif',
+                style: TextStyle(
+                  color: Color(0xFF0F172A),
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: widget.showAllPloting
+                        ? const Color(0xFF38BDF8)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                tileColor: widget.showAllPloting
+                    ? const Color(0xFFE0F2FE)
+                    : const Color(0xFFF8FAFC),
+                leading: const Icon(
+                  Icons.layers_rounded,
+                  color: Color(0xFF0284C7),
+                ),
+                title: Text(
+                  'Tampilkan Semua Plotingan (${widget.allPlotingItemsCount})',
+                  style: const TextStyle(
+                    color: Color(0xFF0F172A),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                trailing: widget.showAllPloting
+                    ? const Icon(Icons.check_circle_rounded,
+                        color: Color(0xFF0284C7))
+                    : null,
+                onTap: () {
+                  widget.onToggleShowAllPloting?.call(true);
+                  Navigator.of(ctx).pop();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    final pts = widget.plotingItems
+                        .map((e) => LatLng(e.lat, e.lng))
+                        .toList();
+                    if (pts.isNotEmpty) unawaited(_fitToPoints(pts));
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              ...widget.kegiatanList.map((k) {
+                final selected =
+                    !widget.showAllPloting && _activeKegiatan?.id == k.id;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: ListTile(
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(
+                        color: selected
+                            ? const Color(0xFF38BDF8)
+                            : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    tileColor: selected ? const Color(0xFFE0F2FE) : Colors.white,
+                    leading: Icon(
+                      k.isKrisisKesehatan
+                          ? Icons.warning_amber_rounded
+                          : Icons.flag_rounded,
+                      color: k.isKrisisKesehatan
+                          ? const Color(0xFFE11D48)
+                          : const Color(0xFF0D9488),
+                    ),
+                    title: Text(
+                      k.namaKegiatan,
+                      style: const TextStyle(
+                        color: Color(0xFF0F172A),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${k.isKrisisKesehatan ? "Krisis Kesehatan" : "Ploting Kegiatan"} • ${k.isPublishedToPetugas ? "Live" : "Draft"}',
+                      style: const TextStyle(
+                        color: Color(0xFF64748B),
+                        fontSize: 11,
+                      ),
+                    ),
+                    trailing: selected
+                        ? const Icon(Icons.check_circle_rounded,
+                            color: Color(0xFF0284C7))
+                        : null,
+                    onTap: () {
+                      widget.onToggleShowAllPloting?.call(false);
+                      widget.onSelectKegiatan?.call(k.id);
+                      Navigator.of(ctx).pop();
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        final pts = widget.plotingItems
+                            .map((e) => LatLng(e.lat, e.lng))
+                            .toList();
+                        if (pts.isNotEmpty) unawaited(_fitToPoints(pts));
+                      });
+                    },
+                  ),
+                );
+              }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openQuickPlotingTypeSheet() {
+    if (_activeKegiatan == null) {
+      _openAdminPublishSheet();
+      return;
+    }
+    final types = [
+      ('tenda', 'Tenda Medis', Icons.medical_services_rounded, Color(0xFF0284C7)),
+      ('ambulans_pk3d', 'Ambulans PK3D', Icons.emergency_rounded, Color(0xFF16A34A)),
+      ('ambulans_dinkes', 'Ambulans Dinkes', Icons.local_shipping_rounded, Color(0xFF0D9488)),
+      ('mobil_pmi', 'Mobil PMI', Icons.local_hospital_rounded, Color(0xFFDC2626)),
+      ('stage', 'Stage / Panggung', Icons.stadium_rounded, Color(0xFFD97706)),
+      ('vip', 'Area VIP', Icons.star_rounded, Color(0xFF7C3AED)),
+      ('label_lokasi', 'Label Lokasi', Icons.label_rounded, Color(0xFF334155)),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFCBD5E1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Tambah Titik di ${_activeKegiatan!.namaKegiatan}',
+                style: const TextStyle(
+                  color: Color(0xFF0F172A),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Pilih jenis aset lalu ketuk lokasi pada peta.',
+                style: TextStyle(color: Color(0xFF64748B), fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: types.map((t) {
+                  return InkWell(
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      setState(() {
+                        _pendingPlotingType = t.$1;
+                        _isAddingRadar = false;
+                      });
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.$4.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                        border:
+                            Border.all(color: t.$4.withValues(alpha: 0.35)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(t.$3, size: 17, color: t.$4),
+                          const SizedBox(width: 6),
+                          Text(
+                            t.$2,
+                            style: TextStyle(
+                              color: t.$4,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+
   @override
   Widget build(BuildContext context) {
+    final topRightLabel = '${_basemap.label} • $_activeLayerCount';
+    final kegiatanBadgeText = widget.showAllPloting
+        ? 'Semua Plotingan'
+        : (_activeKegiatan?.namaKegiatan ?? 'Ploting');
+
     return Stack(
       children: [
         MapLibreMap(
@@ -2918,6 +4910,8 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           onMapClick: (point, latLng) =>
               unawaited(_handleMapClick(point, latLng)),
           compassEnabled: true,
+          compassViewPosition: CompassViewPosition.topRight,
+          compassViewMargins: const Point(12, 66),
           myLocationEnabled: false,
           rotateGesturesEnabled: true,
           tiltGesturesEnabled: true,
@@ -2928,7 +4922,124 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           child: SafeArea(
             child: Stack(
               children: [
-                // Compact Top-Right Floating Pill (Clean White Glass)
+                // ZONA 1: Top-Left Panel Kontrol + Kegiatan Picker Pill
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  right: 168,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Material(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(14),
+                        elevation: 4,
+                        shadowColor: const Color(0x260F172A),
+                        child: InkWell(
+                          onTap: () => _openControlPanelSheet(initialTab: 0),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border:
+                                  Border.all(color: const Color(0xFFE2E8F0)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.tune_rounded,
+                                  size: 16,
+                                  color: Color(0xFF0284C7),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Panel (${widget.officers.length})',
+                                  style: const TextStyle(
+                                    color: Color(0xFF0F172A),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (widget.isAdmin && widget.kegiatanList.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Material(
+                            color: widget.showAllPloting
+                                ? const Color(0xFFE0F2FE)
+                                : Colors.white.withValues(alpha: 0.94),
+                            borderRadius: BorderRadius.circular(14),
+                            elevation: 4,
+                            shadowColor: const Color(0x260F172A),
+                            child: InkWell(
+                              onTap: _openKegiatanQuickPickerSheet,
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                constraints:
+                                    const BoxConstraints(minHeight: 40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: widget.showAllPloting
+                                        ? const Color(0xFF38BDF8)
+                                        : const Color(0xFFE2E8F0),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      widget.showAllPloting
+                                          ? Icons.layers_rounded
+                                          : Icons.flag_rounded,
+                                      size: 14,
+                                      color: const Color(0xFF0284C7),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        kegiatanBadgeText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF0F172A),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 15,
+                                      color: Color(0xFF64748B),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                // ZONA 2: Compact Top-Right Floating Pill (Clean White Glass)
                 Positioned(
                   top: 10,
                   right: 10,
@@ -2943,7 +5054,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
+                          horizontal: 11,
                           vertical: 8,
                         ),
                         decoration: BoxDecoration(
@@ -2958,16 +5069,16 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                               size: 16,
                               color: Color(0xFF0284C7),
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 5),
                             Text(
-                              '${_basemap.label} • $_activeLayerCount Layer',
+                              topRightLabel,
                               style: const TextStyle(
                                 color: Color(0xFF0F172A),
                                 fontSize: 12,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 3),
                             const Icon(
                               Icons.keyboard_arrow_down_rounded,
                               size: 16,
@@ -2980,11 +5091,76 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                   ),
                 ),
 
-                // Mini Traffic Legend (Clean White Glass, only when Traffic layer is ON)
-                if (_showTrafficLayer)
+                // Top-Center Prompt when placing a new Ploting item
+                if (widget.isAdmin && _pendingPlotingType != null)
+                  Positioned(
+                    top: 60,
+                    left: 14,
+                    right: 14,
+                    child: Center(
+                      child: Material(
+                        color: const Color(0xFF0284C7),
+                        borderRadius: BorderRadius.circular(14),
+                        elevation: 6,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 9,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.touch_app_rounded,
+                                size: 17,
+                                color: Colors.white,
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Ketuk peta untuk menaruh ${_plotingTipeLabel(_pendingPlotingType!)}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _pendingPlotingType = null),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.2),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    'Batal',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Mini Traffic Legend (Top-Left below Panel Pill, avoids Top-Right compass)
+                if (_showTrafficLayer && _pendingPlotingType == null)
                   Positioned(
                     top: 58,
-                    right: 10,
+                    left: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -3015,11 +5191,11 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     ),
                   ),
 
-                // Mini Gas Pipeline Legend (Clean White Glass, only when Pipa Gas layer is ON)
-                if (_showGasPipelineLayer)
+                // Mini Gas Pipeline Legend (Top-Left below Traffic Legend)
+                if (_showGasPipelineLayer && _pendingPlotingType == null)
                   Positioned(
                     top: _showTrafficLayer ? 92 : 58,
-                    right: 10,
+                    left: 10,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -3059,7 +5235,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     ),
                   ),
 
-                // Bottom-Left Controls (Petugas quick pills or Admin "+ Radar" & "Publikasi")
+                // Bottom Controls (Petugas quick pills or ZONA 3 Admin Floating Action Dock)
                 if (widget.extraBottomLeftControls != null)
                   Positioned(
                     bottom: 24,
@@ -3077,75 +5253,122 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
                     widget.onSaveRadarGroup != null &&
                     !_isAddingRadar)
                   Positioned(
-                    bottom: 24,
+                    bottom: 16,
                     left: 12,
                     right: 12,
-                    child: Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ElevatedButton.icon(
-                            onPressed: () {
-                              setState(() {
-                                _isAddingRadar = true;
-                                _draftLat = null;
-                                _draftLng = null;
-                              });
-                              _syncDraftRadarGeoJson();
-                            },
-                            icon: const Icon(
-                              Icons.add_location_alt_rounded,
-                              size: 16,
+                    child: Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.95),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x220F172A),
+                              blurRadius: 16,
+                              offset: Offset(0, 6),
                             ),
-                            label: const Text('Radar'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFF59E0B),
-                              foregroundColor: const Color(0xFF090B0F),
-                              minimumSize: const Size(0, 42),
-                              elevation: 3,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
+                          ],
+                        ),
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _openQuickPlotingTypeSheet,
+                                icon: const Icon(
+                                  Icons.add_location_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('+ Ploting'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0284C7),
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(0, 42),
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
+                              const SizedBox(width: 6),
+                              ElevatedButton.icon(
+                                onPressed: () {
+                                  setState(() {
+                                    _isAddingRadar = true;
+                                    _pendingPlotingType = null;
+                                    _draftLat = null;
+                                    _draftLng = null;
+                                  });
+                                  _syncDraftRadarGeoJson();
+                                },
+                                icon: const Icon(
+                                  Icons.radar_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('+ Radar'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF59E0B),
+                                  foregroundColor: const Color(0xFF0F172A),
+                                  minimumSize: const Size(0, 42),
+                                  elevation: 0,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
+                              const SizedBox(width: 6),
+                              OutlinedButton.icon(
+                                onPressed: _openAdminPublishSheet,
+                                icon: const Icon(
+                                  Icons.visibility_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Publikasi'),
+                                style: OutlinedButton.styleFrom(
+                                  backgroundColor: const Color(0xFFF8FAFC),
+                                  foregroundColor: const Color(0xFF0F172A),
+                                  minimumSize: const Size(0, 42),
+                                  side: const BorderSide(
+                                    color: Color(0xFFE2E8F0),
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          ElevatedButton.icon(
-                            onPressed: _openAdminPublishSheet,
-                            icon: const Icon(
-                              Icons.visibility_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Publikasi'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor:
-                                  Colors.white.withValues(alpha: 0.94),
-                              foregroundColor: const Color(0xFF0F172A),
-                              minimumSize: const Size(0, 42),
-                              elevation: 3,
-                              side: const BorderSide(color: Color(0xFFE2E8F0)),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(13),
-                              ),
-                              textStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -3365,26 +5588,33 @@ class _LayerChip extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: active ? activeColor.withValues(alpha: 0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: active
+              ? activeColor.withValues(alpha: 0.14)
+              : const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: active
+                ? activeColor.withValues(alpha: 0.45)
+                : const Color(0xFFCBD5E1),
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
               icon,
-              size: 13,
-              color: active ? activeColor : const Color(0xFF94A3B8),
+              size: 14,
+              color: active ? activeColor : const Color(0xFF475569),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 5),
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: active ? activeColor : const Color(0xFF94A3B8),
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active ? activeColor : const Color(0xFF475569),
               ),
             ),
           ],

@@ -31,16 +31,26 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   List<JalurPipaGas> _jalurPipaGas = [];
   ({double lat, double lng, int seq})? _focusTarget;
 
-  String? get _activeKegiatanId =>
-      _kegiatanList.isNotEmpty ? _kegiatanList.first.id : null;
+  String? _selectedKegiatanId;
+  bool _showAllPloting = false;
+
+  String? get _activeKegiatanId {
+    if (_selectedKegiatanId != null &&
+        _kegiatanList.any((k) => k.id == _selectedKegiatanId)) {
+      return _selectedKegiatanId;
+    }
+    return _kegiatanList.isNotEmpty ? _kegiatanList.first.id : null;
+  }
 
   List<PlotingItem> get _activePlotingItems {
+    if (_showAllPloting) return _plotingItems;
     final activeId = _activeKegiatanId;
     if (activeId == null) return _plotingItems;
     return _plotingItems.where((item) => item.kegiatanId == activeId).toList();
   }
 
   List<JalurEvakuasi> get _activeJalurEvakuasi {
+    if (_showAllPloting) return _jalurEvakuasi;
     final activeId = _activeKegiatanId;
     if (activeId == null) return _jalurEvakuasi;
     return _jalurEvakuasi
@@ -504,6 +514,89 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
     await _refreshAll();
   }
 
+  void _selectKegiatan(String? id) {
+    setState(() {
+      _showAllPloting = false;
+      _selectedKegiatanId = id;
+    });
+  }
+
+  void _toggleShowAllPloting(bool next) {
+    setState(() {
+      _showAllPloting = next;
+    });
+  }
+
+  Future<void> _toggleKegiatanKategori(KegiatanPloting k) async {
+    final nextKategori =
+        k.isKrisisKesehatan ? 'kegiatan' : 'krisis_kesehatan';
+    await _supabase
+        .from('kegiatan_ploting')
+        .update({'kategori': nextKategori})
+        .eq('id', k.id);
+    setState(() {
+      _kegiatanList = _kegiatanList.map((item) {
+        if (item.id != k.id) return item;
+        return KegiatanPloting(
+          id: item.id,
+          namaKegiatan: item.namaKegiatan,
+          kategori: nextKategori,
+          isPublishedToPetugas: item.isPublishedToPetugas,
+          createdAt: item.createdAt,
+        );
+      }).toList();
+    });
+  }
+
+  Future<void> _deleteKegiatan(String id) async {
+    await _supabase.from('kegiatan_ploting').delete().eq('id', id);
+    await _refreshAll();
+  }
+
+  Future<void> _createPlotingItem({
+    required String kegiatanId,
+    required String tipe,
+    required String nama,
+    String? keterangan,
+    required double lat,
+    required double lng,
+  }) async {
+    final badgeColor = switch (tipe) {
+      'ambulans_pk3d' => '#EC4899',
+      'ambulans_dinkes' => '#16A34A',
+      'mobil_pmi' => '#DC2626',
+      'label_lokasi' => '#DC2626',
+      'stage' => '#E11D48',
+      'vip' => '#CA8A04',
+      _ => '#0284C7',
+    };
+    await _supabase.from('ploting_items').insert({
+      'kegiatan_id': kegiatanId,
+      'tipe': tipe,
+      'nama': nama.trim(),
+      'badge_color': badgeColor,
+      'keterangan': (keterangan?.trim().isEmpty ?? true) ? null : keterangan!.trim(),
+      'lat': lat,
+      'lng': lng,
+      'rotation': 0,
+      'scale': 1.0,
+    });
+    await _refreshAll();
+  }
+
+  Future<void> _deletePlotingItem(String id) async {
+    await _supabase.from('ploting_items').delete().eq('id', id);
+    setState(() {
+      _plotingItems.removeWhere((item) => item.id == id);
+    });
+  }
+
+  Future<void> _requestOfficerLocation(String officerId) async {
+    await _supabase.from('profiles').update({
+      'location_requested_at': DateTime.now().toUtc().toIso8601String(),
+    }).eq('id', officerId);
+  }
+
   void _openCreateOfficerDialog() {
     final namaCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
@@ -516,43 +609,71 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF0D1118),
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: Color(0xFF1E293B)),
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFE2E8F0)),
           ),
           title: const Text(
             'Tambah Akun Petugas',
-            style: TextStyle(color: Colors.white, fontSize: 16),
+            style: TextStyle(
+              color: Color(0xFF0F172A),
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (errMsg != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
                     child: Text(
                       errMsg!,
                       style: const TextStyle(
-                        color: Color(0xFFFCA5A5),
+                        color: Color(0xFFB91C1C),
                         fontSize: 12,
                       ),
                     ),
                   ),
                 TextField(
                   controller: namaCtrl,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13),
+                  decoration: InputDecoration(
                     labelText: 'Nama Lengkap / Call Sign',
-                    labelStyle: TextStyle(color: Color(0xFF94A3B8)),
+                    labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: unit,
-                  dropdownColor: const Color(0xFF0D1118),
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  dropdownColor: Colors.white,
+                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13),
+                  decoration: InputDecoration(
+                    labelText: 'Unit Tim',
+                    labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                    ),
+                  ),
                   items: const [
                     DropdownMenuItem(value: 'Ambulans', child: Text('Ambulans')),
                     DropdownMenuItem(value: 'TRC', child: Text('TRC')),
@@ -561,24 +682,36 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                     if (v != null) setDialogState(() => unit = v);
                   },
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 TextField(
                   controller: emailCtrl,
                   keyboardType: TextInputType.emailAddress,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13),
+                  decoration: InputDecoration(
                     labelText: 'Email',
-                    labelStyle: TextStyle(color: Color(0xFF94A3B8)),
+                    labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 TextField(
                   controller: passCtrl,
                   obscureText: true,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
+                  style: const TextStyle(color: Color(0xFF0F172A), fontSize: 13),
+                  decoration: InputDecoration(
                     labelText: 'Password (min. 6 karakter)',
-                    labelStyle: TextStyle(color: Color(0xFF94A3B8)),
+                    labelStyle: const TextStyle(color: Color(0xFF64748B)),
+                    filled: true,
+                    fillColor: const Color(0xFFF8FAFC),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
+                    ),
                   ),
                 ),
               ],
@@ -614,8 +747,8 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                       }
                     },
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: const Color(0xFF090B0F),
+                backgroundColor: const Color(0xFF059669),
+                foregroundColor: Colors.white,
               ),
               child: Text(saving ? 'Menyimpan...' : 'Buat Akun'),
             ),
@@ -672,18 +805,18 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 14,
                       fontWeight: FontWeight.w800,
                       color: Color(0xFF0F172A),
                     ),
                   ),
                   const Text(
-                    'Sistem Informasi Geografis Siaga Risiko',
+                    'PK3D DKI Jakarta',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 10.5,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: FontWeight.w600,
                       color: Color(0xFF64748B),
                     ),
                   ),
@@ -751,12 +884,22 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
             plotingItems: _activePlotingItems,
             jalurEvakuasiList: _activeJalurEvakuasi,
             jalurPipaGasList: _jalurPipaGas,
+            activeKegiatanId: _activeKegiatanId,
+            showAllPloting: _showAllPloting,
+            allPlotingItemsCount: _plotingItems.length,
             focusTarget: _focusTarget,
+            onSelectKegiatan: _selectKegiatan,
+            onToggleShowAllPloting: _toggleShowAllPloting,
             onSaveRadarGroup: _saveRadarGroup,
             onDeleteRadarZone: _deleteRadarZone,
             onToggleRadarPublish: _toggleRadarPublish,
             onToggleKegiatanPublish: _toggleKegiatanPublish,
+            onToggleKegiatanKategori: _toggleKegiatanKategori,
+            onDeleteKegiatan: _deleteKegiatan,
             onCreateKegiatanPloting: _createKegiatanPloting,
+            onCreatePlotingItem: _createPlotingItem,
+            onDeletePlotingItem: _deletePlotingItem,
+            onRequestOfficerLocation: _requestOfficerLocation,
           ),
         ],
       ),

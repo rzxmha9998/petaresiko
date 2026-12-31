@@ -416,6 +416,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         MapOfficerMarker(
           id: item.profile.id,
           label: item.profile.namaLengkap,
+          unitTim: item.profile.unitTim,
+          speedKmh: pos.kecepatanKmh,
+          isGpsLive: isOfficerGpsLive(pos.updatedAt),
           lat: pos.latitude,
           lng: pos.longitude,
         ),
@@ -427,6 +430,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
         MapOfficerMarker(
           id: '__self__',
           label: '${_myProfile?.namaLengkap ?? "Anda"} (Anda)',
+          unitTim: _myProfile?.unitTim ?? 'TRC',
+          speedKmh: tel.speedKmh,
+          isGpsLive: tel.status == TrackingStateStatus.active,
           lat: tel.latitude!,
           lng: tel.longitude!,
         ),
@@ -773,6 +779,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                 officers: _buildMapOfficers(tel),
                 radarZones: _radarZones,
                 titikRujukan: _titikRujukan,
+                kegiatanList: _kegiatanList
+                    .where((k) => k.isPublishedToPetugas)
+                    .toList(),
                 plotingItems: _activePlotingItems,
                 jalurEvakuasiList: _activeJalurEvakuasi,
                 jalurPipaGasList: _jalurPipaGas,
@@ -785,6 +794,21 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                       label: 'Lokasi Saya',
                       enabled: tel.latitude != null,
                       onTap: () => unawaited(_focusMyLocation()),
+                    ),
+                    const SizedBox(width: 8),
+                    _FloatingActionPill(
+                      icon: Icons.center_focus_strong_rounded,
+                      iconColor: const Color(0xFF0D9488),
+                      label: 'Jakarta',
+                      enabled: true,
+                      onTap: () => unawaited(
+                        _mapKey.currentState?.animateTo(
+                          -6.2088,
+                          106.8456,
+                          zoom: 12.6,
+                        ) ??
+                            Future.value(),
+                      ),
                     ),
                     const SizedBox(width: 8),
                     _FloatingActionPill(
