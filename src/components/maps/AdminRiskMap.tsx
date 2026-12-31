@@ -137,6 +137,11 @@ export interface MapFlyTarget {
   seq: number;
 }
 
+export interface MapBoundsTarget {
+  bounds: [[number, number], [number, number]];
+  seq: number;
+}
+
 export interface ActiveHospitalRoute {
   officerId: string;
   officerName: string;
@@ -157,6 +162,7 @@ interface AdminRiskMapProps {
   radarZones: ZonaRisiko[];
   titikRujukan: TitikRujukan[];
   plotingItems: PlotingItem[];
+  kegiatanNameById?: Record<string, string>;
   jalurEvakuasiList: JalurEvakuasi[];
   jalurPipaGasList: JalurPipaGas[];
   showRiskLayer: boolean;
@@ -187,6 +193,7 @@ interface AdminRiskMapProps {
   isUnlockDragPloting?: boolean;
   draftRadar: DraftRadarState;
   flyTarget: MapFlyTarget | null;
+  fitBoundsTarget?: MapBoundsTarget | null;
   is3D: boolean;
   autoRotate: boolean;
   rotateTrigger: { delta: number; seq: number } | null;
@@ -273,6 +280,7 @@ function AdminRiskMap({
   radarZones,
   titikRujukan,
   plotingItems,
+  kegiatanNameById,
   jalurEvakuasiList,
   jalurPipaGasList,
   showRiskLayer,
@@ -303,6 +311,7 @@ function AdminRiskMap({
   isUnlockDragPloting = false,
   draftRadar,
   flyTarget,
+  fitBoundsTarget = null,
   is3D,
   autoRotate,
   rotateTrigger,
@@ -369,6 +378,7 @@ function AdminRiskMap({
   const evacuationCardModeRef = useRef(evacuationCardMode);
   const jalurEvakuasiListRef = useRef(jalurEvakuasiList);
   const jalurPipaGasListRef = useRef(jalurPipaGasList);
+  const kegiatanNameByIdRef = useRef<Record<string, string>>(kegiatanNameById ?? {});
   const globalPlotingScaleRef = useRef(globalPlotingScale);
   const globalEvacScaleRef = useRef(globalEvacScale);
   const onPickRadarCoordRef = useRef(onPickRadarCoord);
@@ -405,6 +415,7 @@ function AdminRiskMap({
   evacuationCardModeRef.current = evacuationCardMode;
   jalurEvakuasiListRef.current = jalurEvakuasiList;
   jalurPipaGasListRef.current = jalurPipaGasList;
+  kegiatanNameByIdRef.current = kegiatanNameById ?? {};
   globalPlotingScaleRef.current = globalPlotingScale;
   globalEvacScaleRef.current = globalEvacScale;
   onPickRadarCoordRef.current = onPickRadarCoord;
@@ -1860,6 +1871,18 @@ function AdminRiskMap({
     });
   }, [flyTarget]);
 
+  // Fit bounds target (e.g. Tampilkan Semua Plotingan)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !fitBoundsTarget) return;
+    map.fitBounds(fitBoundsTarget.bounds, {
+      padding: { top: 88, bottom: 96, left: 64, right: 64 },
+      pitch: is3DRef.current ? 46 : 0,
+      maxZoom: 16.5,
+      duration: 850,
+    });
+  }, [fitBoundsTarget]);
+
   // Sync 3D / 2D mode
   useEffect(() => {
     if (prevIs3DRef.current === is3D) return;
@@ -2055,7 +2078,8 @@ function AdminRiskMap({
         item.scale,
         globalPlotingScale
       );
-      const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${isMoving ? 1 : 0}|${shouldBeDraggable ? 1 : 0}`;
+      const originKegiatanName = kegiatanNameByIdRef.current[item.kegiatan_id] ?? "";
+      const sig = `${item.tipe}|${item.nama}|${item.badge_color ?? ""}|${item.rotation}|${item.keterangan ?? ""}|${originKegiatanName}|${isMoving ? 1 : 0}|${shouldBeDraggable ? 1 : 0}`;
       const meta = getPlotingAssetMeta(item.tipe);
 
       const buildPopupContent = (currentItem: PlotingItem) => {
@@ -2063,11 +2087,17 @@ function AdminRiskMap({
         container.style.cssText =
           "min-width:215px;max-width:265px;font-size:12px;color:#18181b;line-height:1.4;";
         const badgeColor = currentItem.badge_color || meta.defaultColor;
+        const parentName = kegiatanNameByIdRef.current[currentItem.kegiatan_id] ?? "";
         container.innerHTML = `
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:5px;margin-bottom:4px;">
             <span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:800;color:#fff;background:${escapeHtml(badgeColor)};">
               ${escapeHtml(meta.label)}
             </span>
+            ${
+              parentName
+                ? `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;color:#0f172a;background:#e2e8f0;max-width:138px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(parentName)}">${escapeHtml(parentName)}</span>`
+                : ""
+            }
           </div>
           <div style="font-weight:800;font-size:13px;color:#09090b;">${escapeHtml(currentItem.nama)}</div>
           ${
@@ -2150,6 +2180,9 @@ function AdminRiskMap({
           canDrag: shouldBeDraggable,
           scale: effectiveScale,
         });
+        el.title = originKegiatanName
+          ? `${item.nama} (${originKegiatanName})`
+          : item.nama;
         const popup = new maplibregl.Popup({ offset: 18 });
         popup.on("open", () => bindPopupActions(popup, item.id));
 
@@ -2180,6 +2213,9 @@ function AdminRiskMap({
         existing.item = item;
         existing.marker.setLngLat([item.lng, item.lat]);
         existing.marker.setDraggable(shouldBeDraggable);
+        existing.marker.getElement().title = originKegiatanName
+          ? `${item.nama} (${originKegiatanName})`
+          : item.nama;
         if (existing.lastSig !== sig) {
           existing.marker.getElement().innerHTML = buildPlotingMarkerHtml(
             item,
@@ -2197,6 +2233,7 @@ function AdminRiskMap({
     }
   }, [
     plotingItems,
+    kegiatanNameById,
     showPlotingLayer,
     movingPlotingItemId,
     isUnlockDragPloting,

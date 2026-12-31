@@ -862,20 +862,20 @@ export default function PetugasTrackerClient({
           ref={toolbarRef}
           className="absolute inset-x-2.5 top-2.5 z-[400] flex justify-end"
         >
-          <div className="thin-scroll flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-zinc-800 bg-[#0d1118] p-1">
+          <div className="thin-scroll flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl border border-zinc-800 bg-[#0d1118]/95 p-1 shadow-lg">
             <button
               type="button"
               onClick={(e) => {
                 tapScale(e.currentTarget);
                 setShowRiskLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showRiskLayer
                   ? "bg-red-500/20 text-red-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Layers className="h-3 w-3" />
+              <Layers className="h-3.5 w-3.5" />
               <span>Risiko</span>
             </button>
             <button
@@ -884,13 +884,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowRadarLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showRadarLayer
                   ? "bg-amber-500/20 text-amber-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Radar className="h-3 w-3" />
+              <Radar className="h-3.5 w-3.5" />
               <span>Radar</span>
             </button>
             <button
@@ -899,13 +899,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowPeersLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showPeersLayer
                   ? "bg-emerald-500/20 text-emerald-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <MapPin className="h-3 w-3" />
+              <MapPin className="h-3.5 w-3.5" />
               <span>Rekan</span>
             </button>
             <button
@@ -914,13 +914,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowPlotingLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showPlotingLayer
                   ? "bg-sky-500/20 text-sky-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Flag className="h-3 w-3" />
+              <Flag className="h-3.5 w-3.5" />
               <span>Ploting</span>
             </button>
             <button
@@ -929,13 +929,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowEvacuationLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showEvacuationLayer
                   ? "bg-rose-500/20 text-rose-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Route className="h-3 w-3" />
+              <Route className="h-3.5 w-3.5" />
               <span>Evakuasi</span>
             </button>
             <button
@@ -944,13 +944,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowRujukanLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showRujukanLayer
                   ? "bg-cyan-500/20 text-cyan-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Building2 className="h-3 w-3" />
+              <Building2 className="h-3.5 w-3.5" />
               <span>RS</span>
             </button>
 
@@ -960,13 +960,13 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setShowGasPipelineLayer((v) => !v);
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 showGasPipelineLayer
                   ? "bg-yellow-500/20 text-yellow-300"
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              <Flame className="h-3 w-3" />
+              <Flame className="h-3.5 w-3.5" />
               <span>Pipa Gas</span>
             </button>
 
@@ -979,10 +979,10 @@ export default function PetugasTrackerClient({
                 tapScale(e.currentTarget);
                 setBasemapMenuOpen((v) => !v);
               }}
-              className="inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-sky-500/15 px-2 py-1 text-[11px] font-semibold text-sky-300"
+              className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-sky-300"
               title="Pilih gaya peta"
             >
-              <Globe className="h-3 w-3" />
+              <Globe className="h-3.5 w-3.5" />
               <span>{BASEMAPS[basemap].label}</span>
               <ChevronDown className="h-3 w-3" />
             </button>
@@ -996,7 +996,7 @@ export default function PetugasTrackerClient({
                 setAutoRotate(false);
                 setIs3D((v) => !v);
               }}
-              className={`min-h-[30px] shrink-0 cursor-pointer rounded-lg px-2 py-1 text-[11px] font-bold ${
+              className={`min-h-[38px] shrink-0 cursor-pointer rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${
                 is3D
                   ? "bg-sky-500 text-zinc-950"
                   : "bg-zinc-900 text-zinc-300 hover:bg-zinc-800"
@@ -1012,10 +1012,10 @@ export default function PetugasTrackerClient({
                 setAutoRotate(false);
                 setRotateTrigger({ delta: -35, seq: Date.now() });
               }}
-              className="min-h-[30px] shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              className="inline-flex min-h-[38px] min-w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Putar Kiri"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
@@ -1024,10 +1024,10 @@ export default function PetugasTrackerClient({
                 setAutoRotate(false);
                 setRotateTrigger({ delta: 35, seq: Date.now() });
               }}
-              className="min-h-[30px] shrink-0 cursor-pointer rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              className="inline-flex min-h-[38px] min-w-[38px] shrink-0 cursor-pointer items-center justify-center rounded-lg p-1.5 text-zinc-300 hover:bg-zinc-800 hover:text-white"
               title="Putar Kanan"
             >
-              <RotateCw className="h-3 w-3" />
+              <RotateCw className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
@@ -1039,14 +1039,14 @@ export default function PetugasTrackerClient({
                   return next;
                 });
               }}
-              className={`inline-flex min-h-[30px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold ${
+              className={`inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold ${
                 autoRotate
                   ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
                   : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
               }`}
               title="Putar otomatis 360°"
             >
-              <Compass className={`h-3 w-3 ${autoRotate ? "animate-spin" : ""}`} />
+              <Compass className={`h-3.5 w-3.5 ${autoRotate ? "animate-spin" : ""}`} />
               <span>360°</span>
             </button>
           </div>
@@ -1056,7 +1056,7 @@ export default function PetugasTrackerClient({
         {basemapMenuOpen && (
           <div
             ref={basemapMenuRef}
-            className="absolute right-2.5 top-14 z-[420] w-48 rounded-xl border border-zinc-800 bg-[#0d1118] p-1.5 shadow-xl"
+            className="thin-scroll absolute right-2.5 top-16 z-[420] max-h-[calc(100%-5rem)] w-48 overflow-y-auto rounded-xl border border-zinc-800 bg-[#0d1118]/95 p-1.5 shadow-xl"
           >
             {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
               <button
@@ -1067,7 +1067,7 @@ export default function PetugasTrackerClient({
                   setBasemap(id);
                   setBasemapMenuOpen(false);
                 }}
-                className={`flex min-h-[38px] w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
+                className={`flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
                   basemap === id
                     ? "bg-sky-500 text-zinc-950"
                     : "text-zinc-300 hover:bg-zinc-800"
@@ -1082,7 +1082,7 @@ export default function PetugasTrackerClient({
         {/* Quick Map Actions - Positioned at bottom-10 so it NEVER overlaps MapLibre © OpenStreetMap attribution */}
         <div
           ref={quickBarRef}
-          className="absolute bottom-10 left-2.5 z-[400] flex items-center gap-1.5"
+          className="absolute bottom-10 left-2.5 z-[400] flex max-w-[calc(100%-4.5rem)] flex-wrap items-center gap-1.5"
         >
           <button
             type="button"
@@ -1129,7 +1129,7 @@ export default function PetugasTrackerClient({
         {showPeersDrawer && (
           <div
             ref={peersDrawerRef}
-            className="absolute bottom-22 left-2.5 z-[420] w-[calc(100vw-1.25rem)] max-w-xs rounded-xl border border-zinc-800 bg-[#0d1118] p-3"
+            className="absolute bottom-22 left-2.5 z-[420] max-h-[55dvh] w-[calc(100%-1.25rem)] max-w-xs overflow-hidden rounded-xl border border-zinc-800 bg-[#0d1118]/95 p-3 shadow-2xl"
           >
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-zinc-200">
@@ -1138,10 +1138,10 @@ export default function PetugasTrackerClient({
               <button
                 type="button"
                 onClick={() => setShowPeersDrawer(false)}
-                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
                 aria-label="Tutup daftar rekan"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
             <div className="thin-scroll max-h-48 space-y-1.5 overflow-y-auto">

@@ -2923,326 +2923,423 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           tiltGesturesEnabled: true,
         ),
 
-        // Compact Top-Right Floating Pill (keeps >90% screen clear for the map)
-        Positioned(
-          top: 10,
-          right: 10,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: _openLayerStyleSheet,
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: const Color(0xE80D1118),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF1E293B)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x40000000),
-                      blurRadius: 10,
-                      offset: Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.layers_rounded,
-                      size: 16,
-                      color: Color(0xFF38BDF8),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${_basemap.label} • $_activeLayerCount Layer',
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+        // Overlays wrapped in SafeArea to prevent clash with status bar, punch-holes, or gesture bar
+        Positioned.fill(
+          child: SafeArea(
+            child: Stack(
+              children: [
+                // Compact Top-Right Floating Pill (Clean White Glass)
+                Positioned(
+                  top: 10,
+                  right: 10,
+                  child: Material(
+                    color: Colors.white.withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(14),
+                    elevation: 4,
+                    shadowColor: const Color(0x260F172A),
+                    child: InkWell(
+                      onTap: _openLayerStyleSheet,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.layers_rounded,
+                              size: 16,
+                              color: Color(0xFF0284C7),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${_basemap.label} • $_activeLayerCount Layer',
+                              style: const TextStyle(
+                                color: Color(0xFF0F172A),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 16,
+                              color: Color(0xFF64748B),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-
-        // Mini Traffic Legend (only when Traffic layer is ON)
-        if (_showTrafficLayer)
-          Positioned(
-            top: 56,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xEB0D1118),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFF1E293B)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _LegendDot(color: Color(0xFF22C55E), label: 'Lancar'),
-                  SizedBox(width: 8),
-                  _LegendDot(color: Color(0xFFF59E0B), label: 'Padat'),
-                  SizedBox(width: 8),
-                  _LegendDot(color: Color(0xFFEF4444), label: 'Macet'),
-                ],
-              ),
-            ),
-          ),
-
-        // Mini Gas Pipeline Legend (only when Pipa Gas layer is ON)
-        if (_showGasPipelineLayer)
-          Positioned(
-            top: _showTrafficLayer ? 90 : 56,
-            right: 10,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xEB0D1118),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0x55FACC15)),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _LegendDot(color: Color(0xFFFACC15), label: 'Pipa Tinggi'),
-                  SizedBox(width: 8),
-                  _LegendDot(color: Color(0xFFF59E0B), label: 'Menengah'),
-                  SizedBox(width: 8),
-                  _LegendDot(color: Color(0xFFFDE047), label: 'Rendah'),
-                ],
-              ),
-            ),
-          ),
-
-        // Bottom-Left Controls (Petugas quick pills or Admin "+ Radar" & "Publikasi")
-        if (widget.extraBottomLeftControls != null)
-          Positioned(
-            bottom: 38,
-            left: 12,
-            child: widget.extraBottomLeftControls!,
-          )
-        else if (widget.isAdmin &&
-            widget.onSaveRadarGroup != null &&
-            !_isAddingRadar)
-          Positioned(
-            bottom: 24,
-            left: 12,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      _isAddingRadar = true;
-                      _draftLat = null;
-                      _draftLng = null;
-                    });
-                    _syncDraftRadarGeoJson();
-                  },
-                  icon: const Icon(Icons.add_location_alt_rounded, size: 16),
-                  label: const Text('Radar'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFF59E0B),
-                    foregroundColor: const Color(0xFF090B0F),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w800,
-                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                ElevatedButton.icon(
-                  onPressed: _openAdminPublishSheet,
-                  icon: const Icon(Icons.visibility_rounded, size: 16),
-                  label: const Text('Publikasi'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xE80D1118),
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Color(0xFF334155)),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
+
+                // Mini Traffic Legend (Clean White Glass, only when Traffic layer is ON)
+                if (_showTrafficLayer)
+                  Positioned(
+                    top: 58,
+                    right: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x180F172A),
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _LegendDot(color: Color(0xFF16A34A), label: 'Lancar'),
+                          SizedBox(width: 8),
+                          _LegendDot(color: Color(0xFFD97706), label: 'Padat'),
+                          SizedBox(width: 8),
+                          _LegendDot(color: Color(0xFFDC2626), label: 'Macet'),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
 
-        // Admin Concentric 3-Ring Radar Builder Panel
-        if (widget.isAdmin && _isAddingRadar)
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: 10,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: const Color(0xF20D1118),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFF334155)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.radar_rounded,
-                          size: 16, color: Color(0xFFF59E0B)),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _draftLat == null
-                              ? 'Ketuk peta untuk menentukan titik pusat'
-                              : 'Pusat: ${_draftLat!.toStringAsFixed(4)}, ${_draftLng!.toStringAsFixed(4)}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
+                // Mini Gas Pipeline Legend (Clean White Glass, only when Pipa Gas layer is ON)
+                if (_showGasPipelineLayer)
+                  Positioned(
+                    top: _showTrafficLayer ? 92 : 58,
+                    right: 10,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFDE047)),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x180F172A),
+                            blurRadius: 8,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _LegendDot(
+                            color: Color(0xFFEAB308),
+                            label: 'Pipa Tinggi',
+                          ),
+                          SizedBox(width: 8),
+                          _LegendDot(
+                            color: Color(0xFFD97706),
+                            label: 'Menengah',
+                          ),
+                          SizedBox(width: 8),
+                          _LegendDot(
+                            color: Color(0xFFFACC15),
+                            label: 'Rendah',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // Bottom-Left Controls (Petugas quick pills or Admin "+ Radar" & "Publikasi")
+                if (widget.extraBottomLeftControls != null)
+                  Positioned(
+                    bottom: 24,
+                    left: 12,
+                    right: 12,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: widget.extraBottomLeftControls!,
+                      ),
+                    ),
+                  )
+                else if (widget.isAdmin &&
+                    widget.onSaveRadarGroup != null &&
+                    !_isAddingRadar)
+                  Positioned(
+                    bottom: 24,
+                    left: 12,
+                    right: 12,
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              setState(() {
+                                _isAddingRadar = true;
+                                _draftLat = null;
+                                _draftLng = null;
+                              });
+                              _syncDraftRadarGeoJson();
+                            },
+                            icon: const Icon(
+                              Icons.add_location_alt_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Radar'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFF59E0B),
+                              foregroundColor: const Color(0xFF090B0F),
+                              minimumSize: const Size(0, 42),
+                              elevation: 3,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ElevatedButton.icon(
+                            onPressed: _openAdminPublishSheet,
+                            icon: const Icon(
+                              Icons.visibility_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Publikasi'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.94),
+                              foregroundColor: const Color(0xFF0F172A),
+                              minimumSize: const Size(0, 42),
+                              elevation: 3,
+                              side: const BorderSide(color: Color(0xFFE2E8F0)),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                // Admin Concentric 3-Ring Radar Builder Panel (Scrollable & Keyboard-Safe)
+                if (widget.isAdmin && _isAddingRadar)
+                  Positioned(
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: MediaQuery.of(context).size.height * 0.48,
+                      ),
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.only(
+                          bottom: MediaQuery.of(context).viewInsets.bottom,
+                        ),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.97),
+                            borderRadius: BorderRadius.circular(18),
+                            border:
+                                Border.all(color: const Color(0xFFE2E8F0)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x220F172A),
+                                blurRadius: 18,
+                                offset: Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.radar_rounded,
+                                    size: 18,
+                                    color: Color(0xFFD97706),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _draftLat == null
+                                          ? 'Ketuk peta untuk menentukan titik pusat'
+                                          : 'Pusat: ${_draftLat!.toStringAsFixed(4)}, ${_draftLng!.toStringAsFixed(4)}',
+                                      style: const TextStyle(
+                                        color: Color(0xFF0F172A),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: () {
+                                      setState(() {
+                                        _isAddingRadar = false;
+                                        _draftLat = null;
+                                        _draftLng = null;
+                                      });
+                                      _syncDraftRadarGeoJson();
+                                    },
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      color: Color(0xFF64748B),
+                                      size: 20,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _radarNameController,
+                                style: const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  labelText: 'Nama Zona Radar',
+                                  labelStyle: const TextStyle(
+                                    color: Color(0xFF64748B),
+                                    fontSize: 12,
+                                  ),
+                                  filled: true,
+                                  fillColor: const Color(0xFFF8FAFC),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: const BorderSide(
+                                      color: Color(0xFFCBD5E1),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              _RadiusSliderRow(
+                                label: 'Merah',
+                                color: const Color(0xFFDC2626),
+                                value: _merahRadius,
+                                min: 50,
+                                max: 2500,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _merahRadius = v;
+                                    if (_kuningRadius <= _merahRadius) {
+                                      _kuningRadius = _merahRadius + 150;
+                                    }
+                                    if (_hijauRadius <= _kuningRadius) {
+                                      _hijauRadius = _kuningRadius + 200;
+                                    }
+                                  });
+                                  _syncDraftRadarGeoJson();
+                                },
+                              ),
+                              _RadiusSliderRow(
+                                label: 'Kuning',
+                                color: const Color(0xFFD97706),
+                                value: _kuningRadius,
+                                min: 100,
+                                max: 4000,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _kuningRadius = v < _merahRadius + 50
+                                        ? _merahRadius + 50
+                                        : v;
+                                    if (_hijauRadius <= _kuningRadius) {
+                                      _hijauRadius = _kuningRadius + 200;
+                                    }
+                                  });
+                                  _syncDraftRadarGeoJson();
+                                },
+                              ),
+                              _RadiusSliderRow(
+                                label: 'Hijau',
+                                color: const Color(0xFF059669),
+                                value: _hijauRadius,
+                                min: 200,
+                                max: 6000,
+                                onChanged: (v) {
+                                  setState(() {
+                                    _hijauRadius = v < _kuningRadius + 50
+                                        ? _kuningRadius + 50
+                                        : v;
+                                  });
+                                  _syncDraftRadarGeoJson();
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                height: 42,
+                                child: ElevatedButton(
+                                  onPressed: _savingRadar || _draftLat == null
+                                      ? null
+                                      : () => unawaited(_saveConcentricRadar()),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFF0284C7),
+                                    foregroundColor: Colors.white,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(11),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    _savingRadar
+                                        ? 'Menyimpan...'
+                                        : 'Simpan 3 Cincin Radar',
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      IconButton(
-                        onPressed: () {
-                          setState(() {
-                            _isAddingRadar = false;
-                            _draftLat = null;
-                            _draftLng = null;
-                          });
-                          _syncDraftRadarGeoJson();
-                        },
-                        icon: const Icon(Icons.close_rounded,
-                            color: Color(0xFF94A3B8), size: 18),
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _radarNameController,
-                    style: const TextStyle(color: Colors.white, fontSize: 12.5),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: 'Nama Zona Radar',
-                      labelStyle: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 12,
-                      ),
-                      filled: true,
-                      fillColor: const Color(0xFF090B0F),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: Color(0xFF1E293B)),
-                      ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  _RadiusSliderRow(
-                    label: 'Merah',
-                    color: const Color(0xFFEF4444),
-                    value: _merahRadius,
-                    min: 50,
-                    max: 2500,
-                    onChanged: (v) {
-                      setState(() {
-                        _merahRadius = v;
-                        if (_kuningRadius <= _merahRadius) {
-                          _kuningRadius = _merahRadius + 150;
-                        }
-                        if (_hijauRadius <= _kuningRadius) {
-                          _hijauRadius = _kuningRadius + 200;
-                        }
-                      });
-                      _syncDraftRadarGeoJson();
-                    },
-                  ),
-                  _RadiusSliderRow(
-                    label: 'Kuning',
-                    color: const Color(0xFFF59E0B),
-                    value: _kuningRadius,
-                    min: 100,
-                    max: 4000,
-                    onChanged: (v) {
-                      setState(() {
-                        _kuningRadius = v < _merahRadius + 50
-                            ? _merahRadius + 50
-                            : v;
-                        if (_hijauRadius <= _kuningRadius) {
-                          _hijauRadius = _kuningRadius + 200;
-                        }
-                      });
-                      _syncDraftRadarGeoJson();
-                    },
-                  ),
-                  _RadiusSliderRow(
-                    label: 'Hijau',
-                    color: const Color(0xFF10B981),
-                    value: _hijauRadius,
-                    min: 200,
-                    max: 6000,
-                    onChanged: (v) {
-                      setState(() {
-                        _hijauRadius = v < _kuningRadius + 50
-                            ? _kuningRadius + 50
-                            : v;
-                      });
-                      _syncDraftRadarGeoJson();
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  ElevatedButton(
-                    onPressed: (_draftLat == null || _savingRadar)
-                        ? null
-                        : () => unawaited(_saveConcentricRadar()),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
-                      foregroundColor: const Color(0xFF090B0F),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      textStyle: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    child: Text(
-                      _savingRadar
-                          ? 'Menyimpan...'
-                          : 'Simpan 3 Cincin Zona Radar',
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
+        ),
       ],
     );
   }
@@ -3317,9 +3414,9 @@ class _LegendDot extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(
-            color: Color(0xFFE2E8F0),
+            color: Color(0xFF1E293B),
             fontSize: 10.5,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ],
@@ -3371,7 +3468,7 @@ class _RadiusSliderRow extends StatelessWidget {
               min: min,
               max: max,
               activeColor: color,
-              inactiveColor: const Color(0xFF1E293B),
+              inactiveColor: const Color(0xFFE2E8F0),
               onChanged: onChanged,
             ),
           ),
@@ -3382,9 +3479,9 @@ class _RadiusSliderRow extends StatelessWidget {
             '${value.round()} m',
             textAlign: TextAlign.right,
             style: const TextStyle(
-              color: Colors.white,
+              color: Color(0xFF0F172A),
               fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),

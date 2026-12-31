@@ -461,10 +461,10 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
     final activePeers = _getActivePeers();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF0D1118),
+      backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: Color(0xFF1E293B)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        side: BorderSide(color: Color(0xFFE2E8F0)),
       ),
       builder: (ctx) {
         return SafeArea(
@@ -479,7 +479,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF334155),
+                      color: const Color(0xFFCBD5E1),
                       borderRadius: BorderRadius.circular(4),
                     ),
                   ),
@@ -488,9 +488,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                 Text(
                   'Rekan Petugas Aktif (${activePeers.length})',
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF0F172A),
                     fontSize: 15,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -498,13 +498,13 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: const Color(0xFF111822),
+                      color: const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF1E293B)),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
                     ),
                     child: const Text(
                       'Belum ada rekan petugas lain yang sedang bertugas saat ini.',
-                      style: TextStyle(color: Color(0xFF94A3B8), fontSize: 12.5),
+                      style: TextStyle(color: Color(0xFF64748B), fontSize: 12.5),
                     ),
                   )
                 else
@@ -524,9 +524,9 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                             vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF111822),
+                            color: const Color(0xFFF8FAFC),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFF1E293B)),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
                           ),
                           child: Row(
                             children: [
@@ -536,8 +536,8 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: gpsLive
-                                      ? const Color(0xFF34D399)
-                                      : const Color(0xFF64748B),
+                                      ? const Color(0xFF10B981)
+                                      : const Color(0xFF94A3B8),
                                 ),
                               ),
                               const SizedBox(width: 10),
@@ -550,7 +550,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        color: Colors.white,
+                                        color: Color(0xFF0F172A),
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -559,7 +559,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                     Text(
                                       '${item.profile.unitTim} • ${pos != null ? "${pos.kecepatanKmh.toStringAsFixed(1)} km/j" : "Menunggu GPS"}',
                                       style: const TextStyle(
-                                        color: Color(0xFF94A3B8),
+                                        color: Color(0xFF64748B),
                                         fontSize: 11.5,
                                       ),
                                     ),
@@ -580,7 +580,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                   },
                                   icon: const Icon(
                                     Icons.navigation_rounded,
-                                    color: Color(0xFF38BDF8),
+                                    color: Color(0xFF0284C7),
                                     size: 20,
                                   ),
                                   tooltip: 'Fokus ke rekan',
@@ -640,32 +640,49 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
           };
 
     final statusColor = !_isOnDuty
-        ? const Color(0xFF94A3B8)
+        ? const Color(0xFF64748B)
         : switch (tel.status) {
-            TrackingStateStatus.active => const Color(0xFF34D399),
+            TrackingStateStatus.active => const Color(0xFF059669),
             TrackingStateStatus.denied ||
             TrackingStateStatus.error =>
-              const Color(0xFFF87171),
-            _ => const Color(0xFFFBBF24),
+              const Color(0xFFDC2626),
+            _ => const Color(0xFFD97706),
+          };
+
+    final statusBg = !_isOnDuty
+        ? const Color(0xFFF1F5F9)
+        : switch (tel.status) {
+            TrackingStateStatus.active => const Color(0xFFECFDF5),
+            TrackingStateStatus.denied ||
+            TrackingStateStatus.error =>
+              const Color(0xFFFEF2F2),
+            _ => const Color(0xFFFFFBEB),
           };
 
     return Scaffold(
-      backgroundColor: const Color(0xFF090B0F),
+      backgroundColor: const Color(0xFFF8FAFC),
       body: SafeArea(
         child: Column(
           children: [
-            // Compact Top Header
+            // Clean White Top Header
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: const BoxDecoration(
-                color: Color(0xFF0D1118),
+                color: Colors.white,
                 border: Border(
-                  bottom: BorderSide(color: Color(0xFF1E293B)),
+                  bottom: BorderSide(color: Color(0xFFE2E8F0)),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x0A0F172A),
+                    blurRadius: 10,
+                    offset: Offset(0, 2),
+                  ),
+                ],
               ),
               child: Row(
                 children: [
-                  Image.asset('assets/logo-pk3d.png', height: 24),
+                  Image.asset('assets/logo-pk3d.png', height: 26),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -676,8 +693,8 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                             const Text(
                               'SiagaGIS',
                               style: TextStyle(
-                                color: Color(0xFF38BDF8),
-                                fontSize: 12.5,
+                                color: Color(0xFF0284C7),
+                                fontSize: 13,
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
@@ -688,8 +705,8 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
+                                  color: Color(0xFF0F172A),
+                                  fontSize: 13.5,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -701,23 +718,25 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFF94A3B8),
+                            color: Color(0xFF64748B),
                             fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
                       vertical: 5,
                     ),
                     decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
+                      color: statusBg,
+                      borderRadius: BorderRadius.circular(999),
                       border: Border.all(
-                        color: statusColor.withValues(alpha: 0.45),
+                        color: statusColor.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Row(
@@ -736,7 +755,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                           style: TextStyle(
                             color: statusColor,
                             fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ],
@@ -762,7 +781,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                   children: [
                     _FloatingActionPill(
                       icon: Icons.my_location_rounded,
-                      iconColor: const Color(0xFF38BDF8),
+                      iconColor: const Color(0xFF0284C7),
                       label: 'Lokasi Saya',
                       enabled: tel.latitude != null,
                       onTap: () => unawaited(_focusMyLocation()),
@@ -770,7 +789,7 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                     const SizedBox(width: 8),
                     _FloatingActionPill(
                       icon: Icons.group_rounded,
-                      iconColor: const Color(0xFF34D399),
+                      iconColor: const Color(0xFF059669),
                       label: 'Rekan ($activePeersCount)',
                       enabled: true,
                       onTap: _openPeersSheet,
@@ -780,14 +799,21 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
               ),
             ),
 
-            // Minimalist Bottom Telemetry & Controls
+            // Clean White Bottom Telemetry & Field Action Card
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 12),
               decoration: const BoxDecoration(
-                color: Color(0xFF0D1118),
+                color: Colors.white,
                 border: Border(
-                  top: BorderSide(color: Color(0xFF1E293B)),
+                  top: BorderSide(color: Color(0xFFE2E8F0)),
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Color(0x0E0F172A),
+                    blurRadius: 14,
+                    offset: Offset(0, -4),
+                  ),
+                ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -801,50 +827,62 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0x26EF4444),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0x66EF4444)),
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFECACA)),
                       ),
                       child: Text(
                         tel.errorMessage!,
                         style: const TextStyle(
-                          color: Color(0xFFFCA5A5),
+                          color: Color(0xFFB91C1C),
                           fontSize: 11,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'STATUS',
-                          value: statusText,
-                          valueColor: statusColor,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _TelemetryItem(
+                            label: 'STATUS',
+                            value: statusText,
+                            valueColor: statusColor,
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'KECEPATAN',
-                          value: '${tel.speedKmh.toStringAsFixed(1)} km/j',
+                        Expanded(
+                          child: _TelemetryItem(
+                            label: 'KECEPATAN',
+                            value: '${tel.speedKmh.toStringAsFixed(1)} km/j',
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'AKURASI',
-                          value: tel.accuracyMeters != null
-                              ? '± ${tel.accuracyMeters!.round()} m'
-                              : '—',
+                        Expanded(
+                          child: _TelemetryItem(
+                            label: 'AKURASI',
+                            value: tel.accuracyMeters != null
+                                ? '± ${tel.accuracyMeters!.round()} m'
+                                : '—',
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: _TelemetryItem(
-                          label: 'TERAKHIR KIRIM',
-                          value: formatWibTime(tel.lastSentAt)
-                              .replaceAll(' WIB', ''),
+                        Expanded(
+                          child: _TelemetryItem(
+                            label: 'KIRIM',
+                            value: formatWibTime(tel.lastSentAt)
+                                .replaceAll(' WIB', ''),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -864,21 +902,21 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                             label: Text(_isOnDuty ? 'Berhenti' : 'Mulai Tugas'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: _isOnDuty
-                                  ? const Color(0x26F59E0B)
-                                  : const Color(0xFF10B981),
+                                  ? const Color(0xFFFFFBEB)
+                                  : const Color(0xFF059669),
                               foregroundColor: _isOnDuty
-                                  ? const Color(0xFFFCD34D)
-                                  : const Color(0xFF090B0F),
+                                  ? const Color(0xFFB45309)
+                                  : Colors.white,
                               elevation: 0,
                               side: _isOnDuty
-                                  ? const BorderSide(color: Color(0x80F59E0B))
+                                  ? const BorderSide(color: Color(0xFFFCD34D))
                                   : BorderSide.none,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               textStyle: const TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
@@ -894,15 +932,15 @@ class _LiveMapScreenState extends State<LiveMapScreen> {
                             icon: const Icon(Icons.logout_rounded, size: 18),
                             label: Text(_loggingOut ? 'Keluar...' : 'Logout'),
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFFFCA5A5),
-                              side: const BorderSide(color: Color(0x66EF4444)),
-                              backgroundColor: const Color(0x1AEF4444),
+                              foregroundColor: const Color(0xFFB91C1C),
+                              side: const BorderSide(color: Color(0xFFFECACA)),
+                              backgroundColor: const Color(0xFFFEF2F2),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                               textStyle: const TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
@@ -938,30 +976,33 @@ class _FloatingActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Opacity(
-      opacity: enabled ? 1.0 : 0.45,
+      opacity: enabled ? 1.0 : 0.48,
       child: Material(
-        color: const Color(0xFF0D1118),
-        borderRadius: BorderRadius.circular(12),
+        color: Colors.white.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(13),
+        elevation: 3,
+        shadowColor: const Color(0x220F172A),
         child: InkWell(
           onTap: enabled ? onTap : null,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(13),
           child: Container(
+            constraints: const BoxConstraints(minHeight: 42),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF1E293B)),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 15, color: iconColor),
+                Icon(icon, size: 16, color: iconColor),
                 const SizedBox(width: 6),
                 Text(
                   label,
                   style: const TextStyle(
-                    color: Colors.white,
+                    color: Color(0xFF0F172A),
                     fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ],
@@ -991,20 +1032,24 @@ class _TelemetryItem extends StatelessWidget {
       children: [
         Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(
-            fontSize: 10,
+            fontSize: 9.5,
             letterSpacing: 0.5,
             color: Color(0xFF64748B),
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: valueColor ?? Colors.white,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w800,
+            color: valueColor ?? const Color(0xFF0F172A),
           ),
         ),
       ],

@@ -53,6 +53,7 @@ import ModalShell from "@/components/common/ModalShell";
 import type {
   ActiveHospitalRoute,
   DraftRadarState,
+  MapBoundsTarget,
   MapFlyTarget,
 } from "@/components/maps/AdminRiskMap";
 import { BASEMAPS, type BasemapId } from "@/components/maps/basemaps";
@@ -260,6 +261,10 @@ export default function AdminLiveMapView() {
 
   // Modul Ploting Kegiatan State
   const [activeKegiatanId, setActiveKegiatanId] = useState<string | null>(null);
+  const [showAllPloting, setShowAllPloting] = useState(false);
+  const [fitBoundsTarget, setFitBoundsTarget] = useState<MapBoundsTarget | null>(
+    null
+  );
   const [briefingMode, setBriefingMode] = useState(false);
   const [plotPickerOpen, setPlotPickerOpen] = useState(false);
   const [activePlotingType, setActivePlotingType] =
@@ -381,9 +386,17 @@ export default function AdminLiveMapView() {
     [kegiatanPlotingList, activeKegiatanId]
   );
 
+  const kegiatanNameById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const k of kegiatanPlotingList) {
+      map[k.id] = k.nama_kegiatan;
+    }
+    return map;
+  }, [kegiatanPlotingList]);
+
   const isBundaranHiActive = useMemo(
-    () => isBundaranHiActivity(activeKegiatan?.nama_kegiatan),
-    [activeKegiatan]
+    () => !showAllPloting && isBundaranHiActivity(activeKegiatan?.nama_kegiatan),
+    [activeKegiatan, showAllPloting]
   );
 
   const showBundaranHiCctvSplit =
@@ -438,12 +451,94 @@ export default function AdminLiveMapView() {
     [plotingItems, activeKegiatan]
   );
 
+  const displayedPlotingItems = useMemo(
+    () => (showAllPloting ? plotingItems : activePlotingItems),
+    [showAllPloting, plotingItems, activePlotingItems]
+  );
+
   const activeJalurEvakuasi = useMemo(() => {
     if (!activeKegiatan) return jalurEvakuasiList;
     return jalurEvakuasiList.filter(
       (j) => j.kegiatan_id === activeKegiatan.id || j.kegiatan_id === null
     );
   }, [jalurEvakuasiList, activeKegiatan]);
+
+  const displayedJalurEvakuasi = useMemo(
+    () => (showAllPloting ? jalurEvakuasiList : activeJalurEvakuasi),
+    [showAllPloting, jalurEvakuasiList, activeJalurEvakuasi]
+  );
+
+  const handleToggleShowAllPloting = (nextValue?: boolean) => {
+    const next = typeof nextValue === "boolean" ? nextValue : !showAllPloting;
+    setShowAllPloting(next);
+    if (!next) {
+      if (activeKegiatan) handleFocusKegiatan(activeKegiatan);
+      return;
+    }
+
+    setShowPlotingLayer(true);
+    const coords: [number, number][] = [];
+    for (const item of plotingItems) {
+      if (Number.isFinite(item.lng) && Number.isFinite(item.lat)) {
+        coords.push([item.lng, item.lat]);
+      }
+    }
+    if (coords.length === 0) {
+      for (const j of jalurEvakuasiList) {
+        if (Number.isFinite(j.start_lng) && Number.isFinite(j.start_lat)) {
+          coords.push([j.start_lng, j.start_lat]);
+        }
+        if (Number.isFinite(j.end_lng) && Number.isFinite(j.end_lat)) {
+          coords.push([j.end_lng, j.end_lat]);
+        }
+      }
+    }
+    if (coords.length === 0) {
+      for (const k of kegiatanPlotingList) {
+        if (k.center_lng && k.center_lat) {
+          coords.push([k.center_lng, k.center_lat]);
+        }
+      }
+    }
+    if (coords.length === 1) {
+      setFlyTarget({
+        lat: coords[0][1],
+        lng: coords[0][0],
+        zoom: 16,
+        seq: Date.now(),
+      });
+    } else if (coords.length > 1) {
+      let minLng = coords[0][0];
+      let maxLng = coords[0][0];
+      let minLat = coords[0][1];
+      let maxLat = coords[0][1];
+      for (const [lng, lat] of coords) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      if (
+        Math.abs(maxLng - minLng) < 0.0005 &&
+        Math.abs(maxLat - minLat) < 0.0005
+      ) {
+        setFlyTarget({
+          lat: (minLat + maxLat) / 2,
+          lng: (minLng + maxLng) / 2,
+          zoom: 16,
+          seq: Date.now(),
+        });
+      } else {
+        setFitBoundsTarget({
+          bounds: [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          seq: Date.now(),
+        });
+      }
+    }
+  };
 
   const activeLayerCount = useMemo(
     () =>
@@ -1684,8 +1779,9 @@ export default function AdminLiveMapView() {
         officers={officers}
         radarZones={radarZones}
         titikRujukan={titikRujukan}
-        plotingItems={activePlotingItems}
-        jalurEvakuasiList={activeJalurEvakuasi}
+        plotingItems={displayedPlotingItems}
+        kegiatanNameById={kegiatanNameById}
+        jalurEvakuasiList={displayedJalurEvakuasi}
         jalurPipaGasList={jalurPipaGasList}
         showRiskLayer={showRiskLayer}
         showRadarLayer={showRadarLayer}
@@ -1717,6 +1813,7 @@ export default function AdminLiveMapView() {
         }
         draftRadar={draftRadar}
         flyTarget={flyTarget}
+        fitBoundsTarget={fitBoundsTarget}
         is3D={is3D}
         autoRotate={autoRotate}
         rotateTrigger={rotateTrigger}
@@ -1762,11 +1859,13 @@ export default function AdminLiveMapView() {
       {evacuationCardMode && (
         <EvacuationInfographicOverlay
           title={
-            activeKegiatan
-              ? `JALUR EVAKUASI ${activeKegiatan.nama_kegiatan}`
-              : "JALUR EVAKUASI"
+            showAllPloting
+              ? "JALUR EVAKUASI SEMUA PLOTINGAN"
+              : activeKegiatan
+                ? `JALUR EVAKUASI ${activeKegiatan.nama_kegiatan}`
+                : "JALUR EVAKUASI"
           }
-          jalurList={activeJalurEvakuasi}
+          jalurList={displayedJalurEvakuasi}
           arrowScreenPoints={arrowScreenPoints}
           containerRef={exportRootRef}
           exporting={exportingPng}
@@ -1812,7 +1911,7 @@ export default function AdminLiveMapView() {
       {!briefingMode && !evacuationCardMode && (
         <div
           ref={topLeftZoneRef}
-          className="no-print no-export panel-enter absolute left-3 top-3 z-[415] flex max-w-[calc(100%-11.5rem)] flex-wrap items-center gap-2 sm:max-w-[55vw]"
+          className="no-print no-export panel-enter absolute left-3 top-3 z-[415] flex max-w-[calc(100%-10.5rem)] flex-wrap items-center gap-2 sm:max-w-[calc(100%-17.5rem)]"
         >
           <button
             type="button"
@@ -1820,20 +1919,21 @@ export default function AdminLiveMapView() {
               setKegiatanPopoverOpen(false);
               setDrawerOpen((v) => !v);
             }}
-            className="btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-white/25 hover:bg-slate-900"
+            className="btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-white/25 hover:bg-slate-900"
           >
             {drawerOpen ? (
               <PanelLeftClose className="h-4 w-4 text-sky-400" />
             ) : (
               <PanelLeftOpen className="h-4 w-4 text-emerald-400" />
             )}
-            <span>Panel Kontrol</span>
+            <span className="hidden sm:inline">Panel Kontrol</span>
+            <span className="sm:hidden">Panel</span>
             <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
               {onlineOfficers.length}
             </span>
           </button>
 
-          {/* Pill Pemilih Kegiatan Ploting Aktif */}
+          {/* Pill Pemilih Kegiatan Ploting Aktif / Mode Semua Plotingan */}
           <div className="relative">
             {kegiatanPlotingList.length > 0 && activeKegiatan ? (
               <button
@@ -1843,27 +1943,39 @@ export default function AdminLiveMapView() {
                   setCameraPopoverOpen(false);
                   setKegiatanPopoverOpen((v) => !v);
                 }}
-                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-teal-300 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/40"
-                title="Pilih atau buat Kegiatan Ploting aktif"
+                className={`btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+                  showAllPloting
+                    ? "border-sky-400/60 bg-sky-500/90 text-slate-950 hover:bg-sky-400"
+                    : "border-white/10 bg-slate-900/85 text-teal-300 hover:border-teal-400/40"
+                }`}
+                title="Pilih kegiatan ploting atau tampilkan semua plotingan"
               >
                 <Flag className="h-3.5 w-3.5 shrink-0" />
-                <span className="max-w-[140px] truncate sm:max-w-[200px]">
-                  {activeKegiatan.nama_kegiatan}
+                <span className="max-w-[115px] truncate sm:max-w-[190px]">
+                  {showAllPloting
+                    ? "Semua Plotingan"
+                    : activeKegiatan.nama_kegiatan}
                 </span>
-                <span className="rounded-md bg-teal-500/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-teal-200">
-                  {activePlotingItems.length}
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                    showAllPloting
+                      ? "bg-slate-950/20 text-slate-950"
+                      : "bg-teal-500/20 text-teal-200"
+                  }`}
+                >
+                  {displayedPlotingItems.length}
                 </span>
                 <ChevronDown
-                  className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${
-                    kegiatanPopoverOpen ? "rotate-180" : ""
-                  }`}
+                  className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                    showAllPloting ? "text-slate-900" : "text-slate-400"
+                  } ${kegiatanPopoverOpen ? "rotate-180" : ""}`}
                 />
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleOpenCreateKegiatan}
-                className="btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-teal-500/35 bg-slate-900/85 px-3 py-2 text-xs font-bold text-teal-300 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/60"
+                className="btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-teal-500/35 bg-slate-900/85 px-3 py-2 text-xs font-bold text-teal-300 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/60"
               >
                 <Plus className="h-3.5 w-3.5 shrink-0" />
                 <span>Buat Kegiatan</span>
@@ -1871,7 +1983,7 @@ export default function AdminLiveMapView() {
             )}
 
             {kegiatanPopoverOpen && kegiatanPlotingList.length > 0 && (
-              <div className="panel-enter absolute left-0 top-full z-[460] mt-2 w-72 rounded-2xl border border-white/10 bg-slate-900/90 p-2 shadow-2xl backdrop-blur-md">
+              <div className="panel-enter absolute left-0 top-full z-[460] mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-white/10 bg-slate-900/95 p-2 shadow-2xl backdrop-blur-md">
                 <div className="mb-1.5 flex items-center justify-between px-2 py-1">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                     Kegiatan Ploting
@@ -1888,9 +2000,32 @@ export default function AdminLiveMapView() {
                     <span>Baru</span>
                   </button>
                 </div>
+
+                {/* Toggle Cepat Tampilkan Semua Plotingan */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleToggleShowAllPloting();
+                    setKegiatanPopoverOpen(false);
+                  }}
+                  className={`mb-1.5 flex min-h-[38px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-left text-[11.5px] font-bold transition-colors ${
+                    showAllPloting
+                      ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
+                      : "border-white/10 bg-slate-950/60 text-slate-200 hover:border-sky-400/40 hover:text-sky-200"
+                  }`}
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Layers className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                    <span className="truncate">Tampilkan Semua Plotingan</span>
+                  </span>
+                  <span className="shrink-0 rounded-md bg-sky-500/25 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-sky-200">
+                    {plotingItems.length}
+                  </span>
+                </button>
+
                 <div className="thin-scroll max-h-56 space-y-1 overflow-y-auto">
                   {kegiatanPlotingList.map((k) => {
-                    const selected = k.id === activeKegiatan?.id;
+                    const selected = !showAllPloting && k.id === activeKegiatan?.id;
                     const count = plotingItems.filter(
                       (i) => i.kegiatan_id === k.id
                     ).length;
@@ -1908,6 +2043,7 @@ export default function AdminLiveMapView() {
                         <button
                           type="button"
                           onClick={() => {
+                            setShowAllPloting(false);
                             setActiveKegiatanId(k.id);
                             setKegiatanPopoverOpen(false);
                             handleFocusKegiatan(k);
@@ -1953,7 +2089,7 @@ export default function AdminLiveMapView() {
                           }}
                           title="Edit nama & kategori plotingan ini"
                           aria-label={`Edit ${k.nama_kegiatan}`}
-                          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-slate-800/80 text-slate-300 hover:border-teal-400/50 hover:text-teal-200"
+                          className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-slate-800/80 text-slate-300 hover:border-teal-400/50 hover:text-teal-200"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -1987,7 +2123,7 @@ export default function AdminLiveMapView() {
                 setKegiatanPopoverOpen(false);
                 setCctvPanelOpen((prev) => !prev);
               }}
-              className={`btn-tactile inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+              className={`btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
                 cctvPanelOpen
                   ? "border-sky-400/70 bg-sky-500 text-slate-950 hover:bg-sky-400"
                   : "border-sky-500/35 bg-slate-900/85 text-sky-300 hover:border-sky-400/60 hover:text-sky-200"
@@ -2021,7 +2157,7 @@ export default function AdminLiveMapView() {
               setCctvPanelOpen(false);
               setBriefingMode(true);
             }}
-            className="btn-tactile hidden cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/50 hover:text-teal-300 sm:inline-flex"
+            className="btn-tactile hidden min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-slate-900/85 px-3 py-2 text-xs font-bold text-slate-100 shadow-xl backdrop-blur-md transition-colors hover:border-teal-400/50 hover:text-teal-300 sm:inline-flex"
             title="Buka Mode Briefing Bersih (Print / Screenshot)"
           >
             <Printer className="h-3.5 w-3.5 text-teal-400" />
@@ -2187,7 +2323,7 @@ export default function AdminLiveMapView() {
                 setKegiatanPopoverOpen(false);
                 setLayerPopoverOpen((v) => !v);
               }}
-              className={`btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+              className={`btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
                 layerPopoverOpen
                   ? "border-sky-400/60 bg-slate-900 text-white"
                   : "border-white/10 bg-slate-900/85 text-slate-100 hover:border-white/25 hover:bg-slate-900"
@@ -2207,7 +2343,7 @@ export default function AdminLiveMapView() {
             </button>
 
             {layerPopoverOpen && (
-              <div className="panel-enter thin-scroll absolute right-0 top-full z-[460] mt-2 max-h-[calc(100vh-8rem)] w-80 max-w-[calc(100vw-1.5rem)] space-y-3.5 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-md">
+              <div className="panel-enter thin-scroll absolute right-0 top-full z-[460] mt-2 max-h-[calc(100dvh-8.5rem)] w-[min(20rem,calc(100vw-1.5rem))] space-y-3.5 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-md">
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-sky-400" />
@@ -2450,7 +2586,7 @@ export default function AdminLiveMapView() {
                 setKegiatanPopoverOpen(false);
                 setCameraPopoverOpen((v) => !v);
               }}
-              className={`btn-tactile inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
+              className={`btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold shadow-xl backdrop-blur-md transition-colors ${
                 cameraPopoverOpen
                   ? "border-sky-400/60 bg-slate-900 text-white"
                   : "border-white/10 bg-slate-900/85 text-slate-100 hover:border-white/25 hover:bg-slate-900"
@@ -2468,7 +2604,7 @@ export default function AdminLiveMapView() {
             </button>
 
             {cameraPopoverOpen && (
-              <div className="panel-enter absolute right-0 top-full z-[460] mt-2 w-72 max-w-[calc(100vw-1.5rem)] space-y-3.5 rounded-2xl border border-white/10 bg-slate-900/90 p-3.5 shadow-2xl backdrop-blur-md">
+              <div className="panel-enter thin-scroll absolute right-0 top-full z-[460] mt-2 max-h-[calc(100dvh-8.5rem)] w-[min(18rem,calc(100vw-1.5rem))] space-y-3.5 overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-md">
                 <div className="space-y-1.5">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Gaya Peta
@@ -2589,11 +2725,11 @@ export default function AdminLiveMapView() {
       {!briefingMode && !evacuationCardMode && (
         <div
           ref={bottomDockRef}
-          className="no-print no-export panel-enter absolute bottom-4 left-1/2 z-[420] flex max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-col items-center"
+          className="no-print no-export panel-enter pointer-events-none absolute inset-x-3 bottom-3 z-[420] flex flex-col items-center md:pr-12"
         >
           {/* Popover Aset Ploting di atas Dock */}
           {plotPickerOpen && (
-            <div className="panel-enter mb-2.5 w-[min(94vw,640px)] rounded-2xl border border-teal-500/40 bg-slate-900/90 p-3 shadow-2xl backdrop-blur-md">
+            <div className="panel-enter thin-scroll pointer-events-auto mb-2.5 max-h-[55dvh] w-[min(100%,640px)] overflow-y-auto rounded-2xl border border-teal-500/40 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between gap-3 text-[11px]">
                 <span className="font-bold text-teal-300">
                   Pilih Aset Ploting
@@ -2660,7 +2796,7 @@ export default function AdminLiveMapView() {
 
           {/* Popover Tambah Jalur Pipa Gas di atas Dock */}
           {gasPickerOpen && (
-            <div className="panel-enter mb-2.5 rounded-2xl border border-yellow-500/40 bg-slate-900/90 p-3 shadow-2xl backdrop-blur-md">
+            <div className="panel-enter pointer-events-auto mb-2.5 max-w-full rounded-2xl border border-yellow-500/40 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between gap-4 text-[11px]">
                 <span className="inline-flex items-center gap-1.5 font-bold text-yellow-300">
                   <Flame className="h-3.5 w-3.5" />
@@ -2697,11 +2833,11 @@ export default function AdminLiveMapView() {
           )}
 
           {/* Action Dock Pill Bar — Mobile compact FAB toggle + full dock on md+ */}
-          <div className="mb-1 flex justify-center md:hidden">
+          <div className="pointer-events-auto mb-1 flex justify-center md:hidden">
             <button
               type="button"
               onClick={() => setMobileDockExpanded((v) => !v)}
-              className="btn-tactile inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-900/95 px-4 py-2 text-xs font-bold text-slate-100 shadow-2xl"
+              className="btn-tactile inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-slate-900/95 px-4 py-2 text-xs font-bold text-slate-100 shadow-2xl"
             >
               {mobileDockExpanded ? (
                 <X className="h-3.5 w-3.5 text-rose-400" />
@@ -2712,7 +2848,7 @@ export default function AdminLiveMapView() {
             </button>
           </div>
           <div
-            className={`thin-scroll max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-slate-900/90 p-1.5 shadow-2xl backdrop-blur-md ${
+            className={`thin-scroll pointer-events-auto max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-slate-900/90 p-1.5 shadow-2xl backdrop-blur-md ${
               mobileDockExpanded ? "flex" : "hidden md:flex"
             }`}
           >
@@ -2880,7 +3016,7 @@ export default function AdminLiveMapView() {
 
       {/* Collapsible Floating Control Drawer */}
       {!briefingMode && !evacuationCardMode && drawerOpen && (
-        <aside className="no-print no-export panel-enter absolute bottom-20 left-3 top-16 z-[450] flex w-[calc(100vw-1.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/90 shadow-2xl backdrop-blur-md sm:bottom-4">
+        <aside className="no-print no-export panel-enter absolute bottom-16 left-3 top-16 z-[450] flex w-[calc(100%-1.5rem)] max-w-sm flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/95 shadow-2xl backdrop-blur-md sm:bottom-4">
           <div
             role="tablist"
             aria-label="Panel Kontrol Peta"
@@ -2956,7 +3092,7 @@ export default function AdminLiveMapView() {
                       Kegiatan Ploting
                     </div>
                     <div className="text-[10.5px] text-zinc-400">
-                      Rencana pengamanan medis & briefing
+                      Rencana pengamanan medis &amp; briefing
                     </div>
                   </div>
                   <button
@@ -2969,6 +3105,44 @@ export default function AdminLiveMapView() {
                   </button>
                 </div>
 
+                {/* Tombol Toggle "Tampilkan Semua Plotingan" */}
+                <button
+                  type="button"
+                  onClick={() => handleToggleShowAllPloting()}
+                  className={`btn-tactile flex min-h-[42px] w-full cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                    showAllPloting
+                      ? "border-sky-400/70 bg-sky-500/20 text-sky-100 shadow-sm"
+                      : "border-zinc-800 bg-[#0b0e14] text-zinc-200 hover:border-sky-500/50 hover:bg-zinc-900"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-bold">
+                      <Layers
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          showAllPloting ? "text-sky-300" : "text-zinc-400"
+                        }`}
+                      />
+                      <span className="truncate">
+                        Tampilkan Semua Plotingan ({plotingItems.length})
+                      </span>
+                    </div>
+                    <div className="mt-0.5 truncate text-[10px] text-zinc-400">
+                      {showAllPloting
+                        ? `Aktif • menampilkan ${kegiatanPlotingList.length} kegiatan serentak`
+                        : `Fokus 1 kegiatan (${activeKegiatan?.nama_kegiatan ?? "-"})`}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                      showAllPloting
+                        ? "bg-sky-400 text-slate-950"
+                        : "bg-zinc-800 text-zinc-300"
+                    }`}
+                  >
+                    {showAllPloting ? "ON" : "OFF"}
+                  </span>
+                </button>
+
                 {kegiatanPlotingList.length > 0 && (
                   <div className="space-y-1.5">
                     <label className="block text-[10.5px] font-semibold text-zinc-400">
@@ -2976,7 +3150,10 @@ export default function AdminLiveMapView() {
                     </label>
                     <select
                       value={activeKegiatanId ?? ""}
-                      onChange={(e) => setActiveKegiatanId(e.target.value)}
+                      onChange={(e) => {
+                        setShowAllPloting(false);
+                        setActiveKegiatanId(e.target.value);
+                      }}
                       className="w-full rounded-xl border border-zinc-800 bg-[#0b0e14] px-3 py-2 text-xs font-semibold text-zinc-100 focus:border-teal-500 focus:outline-none"
                     >
                       {kegiatanPlotingList.map((k) => (
@@ -4177,8 +4354,10 @@ export default function AdminLiveMapView() {
       {/* ZONA 4 — Kiri Bawah (Legenda Aktif Lalu Lintas & Pipa Gas) */}
       {!briefingMode && !evacuationCardMode && (showTraffic || showGasPipelineLayer) && (
         <div
-          className={`no-print no-export panel-enter absolute bottom-20 z-[395] flex flex-col gap-2 transition-all sm:bottom-4 ${
-            drawerOpen ? "left-3 sm:left-[25.5rem]" : "left-3"
+          className={`no-print no-export panel-enter absolute bottom-16 z-[395] flex-col gap-2 transition-all sm:bottom-4 ${
+            drawerOpen
+              ? "hidden md:flex md:left-[25.5rem]"
+              : "flex left-3"
           }`}
         >
           {showGasPipelineLayer && (

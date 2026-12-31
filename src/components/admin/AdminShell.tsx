@@ -209,23 +209,23 @@ export default function AdminShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           className={`no-print flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/85 backdrop-blur-md ${
-            isMapRoute ? "h-11 px-3 md:h-13 md:px-5" : "h-14 px-4 sm:px-6 lg:px-8"
+            isMapRoute ? "h-12 px-3 md:h-13 md:px-5" : "h-14 px-3 sm:px-6 lg:px-8"
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 md:hidden"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 md:hidden"
               aria-label="Menu"
             >
               <Menu className="h-4.5 w-4.5" />
             </button>
-            <span className="text-sm font-extrabold text-slate-900">
+            <span className="truncate text-sm font-extrabold text-slate-900">
               {isMapRoute ? "Peta Live Operasi" : "Dashboard SiagaGIS"}
             </span>
             <span
-              className={`hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold sm:inline-flex ${
+              className={`hidden shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold sm:inline-flex ${
                 realtimeStatus === "connected"
                   ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
                   : "bg-amber-50 text-amber-700 ring-1 ring-amber-200"
@@ -240,7 +240,8 @@ export default function AdminShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => void refreshAll()}
             disabled={refreshing}
-            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700"
+            aria-label="Sinkronkan data"
+            className="inline-flex h-10 min-w-[40px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 sm:px-3 text-xs font-bold text-slate-700"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-sky-600" : ""}`}
