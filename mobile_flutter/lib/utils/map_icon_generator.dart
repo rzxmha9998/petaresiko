@@ -186,6 +186,72 @@ class MapIconGenerator {
     });
   }
 
+  static Future<Uint8List> buildMobilPmiIcon() {
+    return _render(108, 68, (canvas, size) {
+      final w = size.width;
+      final h = size.height;
+
+      // Body
+      final body = RRect.fromRectAndCorners(
+        Rect.fromLTWH(8, 12, w - 24, h - 26),
+        topLeft: const Radius.circular(8),
+        topRight: const Radius.circular(6),
+        bottomLeft: const Radius.circular(4),
+        bottomRight: const Radius.circular(4),
+      );
+      canvas.drawRRect(body, Paint()..color = Colors.white);
+
+      // Hood/Cab nose
+      final cab = RRect.fromRectAndCorners(
+        Rect.fromLTWH(w - 28, 22, 20, h - 36),
+        topRight: const Radius.circular(10),
+        bottomRight: const Radius.circular(5),
+      );
+      canvas.drawRRect(cab, Paint()..color = const Color(0xFFF1F5F9));
+
+      // Red PMI Stripe
+      canvas.drawRect(
+        Rect.fromLTWH(8, h * 0.5, w - 16, 8),
+        Paint()..color = const Color(0xFFDC2626),
+      );
+
+      // Outline
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(8, 12, w - 16, h - 26),
+          const Radius.circular(6),
+        ),
+        Paint()
+          ..color = const Color(0xFF0F172A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+
+      // Lightbar
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(w * 0.54, 6, 12, 6),
+          const Radius.circular(3),
+        ),
+        Paint()..color = const Color(0xFFDC2626),
+      );
+
+      // Red PMI Cross on Body
+      final cc = Offset(w * 0.34, h * 0.36);
+      final rp = Paint()..color = const Color(0xFFDC2626);
+      canvas.drawRect(Rect.fromCenter(center: cc, width: 5, height: 14), rp);
+      canvas.drawRect(Rect.fromCenter(center: cc, width: 14, height: 5), rp);
+
+      // Wheels
+      final wheelPaint = Paint()..color = const Color(0xFF0F172A);
+      final rimPaint = Paint()..color = const Color(0xFFCBD5E1);
+      for (final wx in [w * 0.28, w * 0.74]) {
+        canvas.drawCircle(Offset(wx, h - 13), 8.5, wheelPaint);
+        canvas.drawCircle(Offset(wx, h - 13), 4.0, rimPaint);
+      }
+    });
+  }
+
   static Future<Uint8List> buildMarkerPillIcon({
     required Color fillColor,
     required Color borderColor,

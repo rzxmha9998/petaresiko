@@ -15,7 +15,8 @@ export default function PlotingSummaryCard({
 }: PlotingSummaryCardProps) {
   const pk3dCount = items.filter((i) => i.tipe === "ambulans_pk3d").length;
   const dinkesCount = items.filter((i) => i.tipe === "ambulans_dinkes").length;
-  const totalUnit = pk3dCount + dinkesCount;
+  const pmiCount = items.filter((i) => i.tipe === "mobil_pmi").length;
+  const totalUnit = pk3dCount + dinkesCount + pmiCount;
   const tendaCount = items.filter((i) => i.tipe === "tenda").length;
   const labelCount = items.filter((i) => i.tipe === "label_lokasi").length;
   const stageCount = items.filter((i) => i.tipe === "stage").length;
@@ -105,6 +106,22 @@ export default function PlotingSummaryCard({
           </div>
           <span className="font-mono text-base font-black text-emerald-700">
             : {dinkesCount}
+          </span>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-lg bg-rose-50/90 px-2.5 py-2 ring-1 ring-rose-200/80">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/images/ploting/mobil-pmi.svg"
+              alt="Mobil PMI"
+              className="h-8 w-12 shrink-0 object-contain"
+            />
+            <span className="text-xs font-extrabold tracking-wide text-rose-900">
+              PMI
+            </span>
+          </div>
+          <span className="font-mono text-base font-black text-rose-700">
+            : {pmiCount}
           </span>
         </div>
 

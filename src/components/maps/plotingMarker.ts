@@ -40,6 +40,15 @@ export const PLOTING_ASSET_CATALOG: PlotingAssetMeta[] = [
     accentClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
   },
   {
+    tipe: "mobil_pmi",
+    label: "Mobil PMI",
+    shortLabel: "PMI",
+    iconSrc: "/images/ploting/mobil-pmi.svg",
+    defaultColor: "#DC2626",
+    defaultNamePlaceholder: "Contoh: PMI JAKARTA PUSAT / UNIT PMI 01",
+    accentClass: "border-red-500/40 bg-red-500/15 text-red-300",
+  },
+  {
     tipe: "label_lokasi",
     label: "Label Lokasi",
     shortLabel: "Label Lokasi",

@@ -109,6 +109,7 @@ export type PlotingItemTipe =
   | "tenda"
   | "ambulans_pk3d"
   | "ambulans_dinkes"
+  | "mobil_pmi"
   | "label_lokasi"
   | "stage"
   | "vip";

@@ -158,6 +158,7 @@ export default function AdminLiveMapView() {
     updateTitikRujukan,
     deleteTitikRujukan,
     createKegiatanPloting,
+    updateKegiatanPloting,
     toggleKegiatanPublish,
     deleteKegiatanPloting,
     createPlotingItem,
@@ -319,11 +320,16 @@ export default function AdminLiveMapView() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   const [kegiatanModalOpen, setKegiatanModalOpen] = useState(false);
+  const [editingKegiatan, setEditingKegiatan] =
+    useState<KegiatanPloting | null>(null);
   const [kegiatanNama, setKegiatanNama] = useState("");
   const [kegiatanKategori, setKegiatanKategori] =
     useState<KegiatanKategori>("kegiatan");
   const [kegiatanKeterangan, setKegiatanKeterangan] = useState("");
   const [savingKegiatan, setSavingKegiatan] = useState(false);
+  const [updatingKegiatanKategoriId, setUpdatingKegiatanKategoriId] = useState<
+    string | null
+  >(null);
   const [kegiatanError, setKegiatanError] = useState<string | null>(null);
   const [publishingTargetId, setPublishingTargetId] = useState<string | null>(null);
   const [mobileDockExpanded, setMobileDockExpanded] = useState(false);
@@ -898,11 +904,40 @@ export default function AdminLiveMapView() {
   };
 
   const handleOpenCreateKegiatan = () => {
+    setEditingKegiatan(null);
     setKegiatanNama("");
     setKegiatanKategori("kegiatan");
     setKegiatanKeterangan("");
     setKegiatanError(null);
     setKegiatanModalOpen(true);
+  };
+
+  const handleOpenEditKegiatan = (kegiatan: KegiatanPloting) => {
+    setEditingKegiatan(kegiatan);
+    setKegiatanNama(kegiatan.nama_kegiatan);
+    setKegiatanKategori(
+      kegiatan.kategori === "krisis_kesehatan" ? "krisis_kesehatan" : "kegiatan"
+    );
+    setKegiatanKeterangan(kegiatan.keterangan ?? "");
+    setKegiatanError(null);
+    setKegiatanModalOpen(true);
+  };
+
+  const handleToggleKegiatanKategori = async (kegiatan: KegiatanPloting) => {
+    const nextKategori: KegiatanKategori =
+      kegiatan.kategori === "krisis_kesehatan" ? "kegiatan" : "krisis_kesehatan";
+    setUpdatingKegiatanKategoriId(kegiatan.id);
+    try {
+      await updateKegiatanPloting(kegiatan.id, { kategori: nextKategori });
+    } catch (err) {
+      setRouteErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Gagal mengubah kategori kegiatan ploting."
+      );
+    } finally {
+      setUpdatingKegiatanKategoriId(null);
+    }
   };
 
   const handleSaveKegiatan = async (e: FormEvent) => {
@@ -914,23 +949,37 @@ export default function AdminLiveMapView() {
     setSavingKegiatan(true);
     setKegiatanError(null);
     try {
-      const created = await createKegiatanPloting({
-        nama_kegiatan: kegiatanNama.trim().toUpperCase(),
-        kategori: kegiatanKategori,
-        keterangan: kegiatanKeterangan.trim() || null,
-        center_lat: Number(mapViewportRef.current.lat.toFixed(6)),
-        center_lng: Number(mapViewportRef.current.lng.toFixed(6)),
-        zoom: Number(mapViewportRef.current.zoom.toFixed(2)),
-        is_published_to_petugas: false,
-      });
-      setActiveKegiatanId(created.id);
-      setShowPlotingLayer(true);
-      setDrawerOpen(true);
-      setDrawerTab("ploting");
-      setKegiatanModalOpen(false);
+      if (editingKegiatan) {
+        await updateKegiatanPloting(editingKegiatan.id, {
+          nama_kegiatan: kegiatanNama.trim().toUpperCase(),
+          kategori: kegiatanKategori,
+          keterangan: kegiatanKeterangan.trim() || null,
+        });
+        setKegiatanModalOpen(false);
+        setEditingKegiatan(null);
+      } else {
+        const created = await createKegiatanPloting({
+          nama_kegiatan: kegiatanNama.trim().toUpperCase(),
+          kategori: kegiatanKategori,
+          keterangan: kegiatanKeterangan.trim() || null,
+          center_lat: Number(mapViewportRef.current.lat.toFixed(6)),
+          center_lng: Number(mapViewportRef.current.lng.toFixed(6)),
+          zoom: Number(mapViewportRef.current.zoom.toFixed(2)),
+          is_published_to_petugas: false,
+        });
+        setActiveKegiatanId(created.id);
+        setShowPlotingLayer(true);
+        setDrawerOpen(true);
+        setDrawerTab("ploting");
+        setKegiatanModalOpen(false);
+      }
     } catch (err) {
       setKegiatanError(
-        err instanceof Error ? err.message : "Gagal membuat kegiatan ploting."
+        err instanceof Error
+          ? err.message
+          : editingKegiatan
+            ? "Gagal memperbarui kegiatan ploting."
+            : "Gagal membuat kegiatan ploting."
       );
     } finally {
       setSavingKegiatan(false);
@@ -1822,7 +1871,7 @@ export default function AdminLiveMapView() {
             )}
 
             {kegiatanPopoverOpen && kegiatanPlotingList.length > 0 && (
-              <div className="panel-enter absolute left-0 top-full z-[460] mt-2 w-64 rounded-2xl border border-white/10 bg-slate-900/90 p-2 shadow-2xl backdrop-blur-md">
+              <div className="panel-enter absolute left-0 top-full z-[460] mt-2 w-72 rounded-2xl border border-white/10 bg-slate-900/90 p-2 shadow-2xl backdrop-blur-md">
                 <div className="mb-1.5 flex items-center justify-between px-2 py-1">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
                     Kegiatan Ploting
@@ -1848,47 +1897,67 @@ export default function AdminLiveMapView() {
                     const isKrisis = k.kategori === "krisis_kesehatan";
                     const isPublished = Boolean(k.is_published_to_petugas);
                     return (
-                      <button
+                      <div
                         key={k.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveKegiatanId(k.id);
-                          setKegiatanPopoverOpen(false);
-                          handleFocusKegiatan(k);
-                        }}
-                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs transition-colors ${
+                        className={`flex items-center gap-1 rounded-xl px-1.5 py-1 transition-colors ${
                           selected
-                            ? "border border-teal-500/40 bg-teal-500/15 font-bold text-teal-200"
-                            : "text-slate-300 hover:bg-white/5 hover:text-white"
+                            ? "border border-teal-500/40 bg-teal-500/15"
+                            : "hover:bg-white/5"
                         }`}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate">{k.nama_kegiatan}</div>
-                          <div className="mt-0.5 flex items-center gap-1 text-[9.5px]">
-                            <span
-                              className={`rounded px-1.5 py-0.5 font-bold ${
-                                isKrisis
-                                  ? "bg-rose-500/20 text-rose-300"
-                                  : "bg-teal-500/15 text-teal-300"
-                              }`}
-                            >
-                              {isKrisis ? "Krisis" : "Kegiatan"}
-                            </span>
-                            <span
-                              className={`rounded px-1.5 py-0.5 font-bold ${
-                                isPublished
-                                  ? "bg-emerald-500/20 text-emerald-300"
-                                  : "bg-amber-500/20 text-amber-300"
-                              }`}
-                            >
-                              {isPublished ? "Live" : "Draft"}
-                            </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveKegiatanId(k.id);
+                            setKegiatanPopoverOpen(false);
+                            handleFocusKegiatan(k);
+                          }}
+                          className={`flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-1 py-1 text-left text-xs ${
+                            selected
+                              ? "font-bold text-teal-200"
+                              : "text-slate-300 hover:text-white"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate">{k.nama_kegiatan}</div>
+                            <div className="mt-0.5 flex items-center gap-1 text-[9.5px]">
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-bold ${
+                                  isKrisis
+                                    ? "bg-rose-500/20 text-rose-300"
+                                    : "bg-teal-500/15 text-teal-300"
+                                }`}
+                              >
+                                {isKrisis ? "Krisis" : "Kegiatan"}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-bold ${
+                                  isPublished
+                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    : "bg-amber-500/20 text-amber-300"
+                                }`}
+                              >
+                                {isPublished ? "Live" : "Draft"}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-300">
-                          {count}
-                        </span>
-                      </button>
+                          <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-300">
+                            {count}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKegiatanPopoverOpen(false);
+                            handleOpenEditKegiatan(k);
+                          }}
+                          title="Edit nama & kategori plotingan ini"
+                          aria-label={`Edit ${k.nama_kegiatan}`}
+                          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-slate-800/80 text-slate-300 hover:border-teal-400/50 hover:text-teal-200"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -2973,6 +3042,55 @@ export default function AdminLiveMapView() {
                           </>
                         )}
                       </button>
+                    </div>
+
+                    {/* Ubah Kategori & Edit Nama Kegiatan */}
+                    <div className="rounded-xl border border-zinc-800 bg-[#0b0e14] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-zinc-300">
+                          Kategori Plotingan
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            activeKegiatan.kategori === "krisis_kesehatan"
+                              ? "bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/40"
+                              : "bg-teal-500/15 text-teal-300 ring-1 ring-teal-500/40"
+                          }`}
+                        >
+                          {activeKegiatan.kategori === "krisis_kesehatan"
+                            ? "Krisis Kesehatan"
+                            : "Ploting Kegiatan"}
+                        </span>
+                      </div>
+                      <div className="mt-2 grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={
+                            updatingKegiatanKategoriId === activeKegiatan.id
+                          }
+                          onClick={() =>
+                            void handleToggleKegiatanKategori(activeKegiatan)
+                          }
+                          className="btn-tactile inline-flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[10.5px] font-bold text-zinc-200 hover:border-teal-400/50 hover:text-teal-200 disabled:opacity-60"
+                        >
+                          <ArrowLeftRight className="h-3 w-3 shrink-0" />
+                          <span>
+                            {updatingKegiatanKategoriId === activeKegiatan.id
+                              ? "Menyimpan..."
+                              : activeKegiatan.kategori === "krisis_kesehatan"
+                                ? "Ke Kegiatan"
+                                : "Ke Krisis"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditKegiatan(activeKegiatan)}
+                          className="btn-tactile inline-flex min-h-[34px] cursor-pointer items-center justify-center gap-1 rounded-xl border border-sky-500/40 bg-sky-500/15 px-2 py-1.5 text-[10.5px] font-bold text-sky-300 hover:bg-sky-500/25"
+                        >
+                          <Pencil className="h-3 w-3 shrink-0" />
+                          <span>Edit Info</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-3 gap-1.5">
@@ -4465,12 +4583,23 @@ export default function AdminLiveMapView() {
         </form>
       </ModalShell>
 
-      {/* Modal Buat Kegiatan Ploting */}
+      {/* Modal Buat / Edit Kegiatan Ploting */}
       <ModalShell
         open={kegiatanModalOpen}
-        onClose={() => setKegiatanModalOpen(false)}
-        title="Buat Plotingan Baru"
-        subtitle="Pilih kategori Ploting Kegiatan atau Plotingan Krisis Kesehatan. Status awal otomatis Draft Admin."
+        onClose={() => {
+          setKegiatanModalOpen(false);
+          setEditingKegiatan(null);
+        }}
+        title={
+          editingKegiatan
+            ? `Edit Plotingan: ${editingKegiatan.nama_kegiatan}`
+            : "Buat Plotingan Baru"
+        }
+        subtitle={
+          editingKegiatan
+            ? "Ubah nama, keterangan, atau pindahkan kategori antara Ploting Kegiatan dan Plotingan Krisis Kesehatan tanpa menghapus item di dalamnya."
+            : "Pilih kategori Ploting Kegiatan atau Plotingan Krisis Kesehatan. Status awal otomatis Draft Admin."
+        }
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleSaveKegiatan} className="space-y-3 text-xs">
@@ -4542,13 +4671,15 @@ export default function AdminLiveMapView() {
             />
           </div>
 
-          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-[11px] text-zinc-400">
-            Titik fokus awal disimpan pada posisi kamera peta saat ini:{" "}
-            <span className="font-mono text-zinc-200">
-              {mapViewportRef.current.lat.toFixed(5)},{" "}
-              {mapViewportRef.current.lng.toFixed(5)}
-            </span>
-          </div>
+          {!editingKegiatan && (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2 text-[11px] text-zinc-400">
+              Titik fokus awal disimpan pada posisi kamera peta saat ini:{" "}
+              <span className="font-mono text-zinc-200">
+                {mapViewportRef.current.lat.toFixed(5)},{" "}
+                {mapViewportRef.current.lng.toFixed(5)}
+              </span>
+            </div>
+          )}
 
           {kegiatanError && (
             <div className="rounded-xl border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">
@@ -4559,7 +4690,10 @@ export default function AdminLiveMapView() {
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setKegiatanModalOpen(false)}
+              onClick={() => {
+                setKegiatanModalOpen(false);
+                setEditingKegiatan(null);
+              }}
               className="btn-tactile cursor-pointer rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 font-semibold text-zinc-300 hover:bg-zinc-800"
             >
               Batal
@@ -4569,7 +4703,11 @@ export default function AdminLiveMapView() {
               disabled={savingKegiatan}
               className="btn-tactile cursor-pointer rounded-xl bg-teal-500 px-4 py-2 font-bold text-zinc-950 hover:bg-teal-400 disabled:opacity-50"
             >
-              {savingKegiatan ? "Menyimpan..." : "Buat Kegiatan"}
+              {savingKegiatan
+                ? "Menyimpan..."
+                : editingKegiatan
+                  ? "Simpan Perubahan"
+                  : "Buat Kegiatan"}
             </button>
           </div>
         </form>

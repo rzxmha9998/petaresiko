@@ -198,6 +198,10 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
         await MapIconGenerator.buildAmbulansDinkesIcon(),
       );
       await controller.addImage(
+        'ploting-mobil-pmi',
+        await MapIconGenerator.buildMobilPmiIcon(),
+      );
+      await controller.addImage(
         'ploting-label-lokasi',
         await MapIconGenerator.buildMarkerPillIcon(
           fillColor: const Color(0xFFDC2626),
@@ -935,6 +939,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
           'tenda' => ('ploting-tenda', 0.56),
           'ambulans_pk3d' => ('ploting-ambulans-pk3d', 0.48),
           'ambulans_dinkes' => ('ploting-ambulans-dinkes', 0.54),
+          'mobil_pmi' => ('ploting-mobil-pmi', 0.54),
           'label_lokasi' => ('ploting-label-lokasi', 0.52),
           'stage' => ('ploting-stage', 0.58),
           'vip' => ('ploting-vip', 0.58),
@@ -1517,6 +1522,7 @@ class SiagaGisMapViewState extends State<SiagaGisMapView>
       'tenda' => ('Tenda Medis', const Color(0xFF0284C7)),
       'ambulans_pk3d' => ('Ambulans PK3D', const Color(0xFFEC4899)),
       'ambulans_dinkes' => ('Ambulans Dinkes', const Color(0xFF16A34A)),
+      'mobil_pmi' => ('Mobil PMI', const Color(0xFFDC2626)),
       'label_lokasi' => ('Label Lokasi', const Color(0xFFDC2626)),
       'stage' => ('Stage', const Color(0xFFE11D48)),
       'vip' => ('Area VIP', const Color(0xFFCA8A04)),
